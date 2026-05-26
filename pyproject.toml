@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "epoch-engine"
+version = "0.1.0"
+authors = [
+  { name="Jashandeep Singh" },
+]
+description = "A strictly local, AES-256 encrypted CLI execution engine."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "sqlcipher3-wheels==0.5.7",
+    "keyring==25.7.0"
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+]
+
+[project.scripts]
+# This automatically creates the global 'epoch' command on the user's machine
+epoch = "execute:main"
+
+[tool.setuptools]
+py-modules = ["config", "database", "epoch", "execute", "security"]

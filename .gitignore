@@ -6,3 +6,6 @@ execution_state.db
 accountability_ledger.md
 config.yaml
 .env
+dist/
+build/
+*.egg-info/
