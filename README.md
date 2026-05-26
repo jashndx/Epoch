@@ -6,6 +6,8 @@ Epoch is a local, encrypted, high-throughput execution environment designed to e
 
 By treating daily habits like a production pipeline, Epoch removes willpower from the equation entirely. It relies on hardcoded behavioral psychology, AES-256 local encryption, and strict database constraints to keep you focused.
 
+> 📖 **[Detailed End-User CLI & Commands Documentation Guide](documentation.md)**
+
 ---
 
 ## Table of Contents
@@ -18,6 +20,7 @@ By treating daily habits like a production pipeline, Epoch removes willpower fro
 - [Aegis Security Protocol](#aegis-security-protocol)
 - [Database Schema](#database-schema)
 - [Design Architecture](#design-architecture)
+- [Full End-User Documentation](documentation.md)
 
 ---
 
