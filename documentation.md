@@ -111,7 +111,7 @@ Calculates your absolute win-rate percentage for the past 7 days across all proj
 1. *What broke the system this week?*
 2. *What is the specific adjustment for next week?*
 
-Your answers, along with your win-rate, are permanently appended to `accountability_ledger.md` for historical analysis.
+Your answers, along with your win-rate, are permanently appended to `accountability_ledger.md` (stored inside your local `~/.epoch/` directory) for historical analysis.
 
 ---
 
@@ -120,7 +120,7 @@ Your answers, along with your win-rate, are permanently appended to `accountabil
 Epoch ensures your execution data never leaks and never requires a manual password during daily use.
 
 ### `epoch init`
-Generates the base SQLite database and tables. Typically only run once on a fresh machine.
+Generates the base SQLite database and tables inside the `~/.epoch/` directory. Typically only run once on a fresh machine.
 
 ### `epoch init-sec`
 Upgrades the database to AES-256 encryption using SQLCipher. It generates a 256-bit cryptographic key and permanently stores it in your operating system's native keychain (e.g., Windows Credential Manager or macOS Keychain). Once activated, running any command silently pings your OS for biometric or native authentication.

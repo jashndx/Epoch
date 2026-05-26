@@ -59,56 +59,30 @@ Your responses are appended permanently to `accountability_ledger.md`.
 - Python 3.10+
 - `pip` package manager
 
-### 1. Clone & Install Dependencies
-Navigate to your local directory and run:
+### Option A: Install from PyPI (Production Release)
+If published to PyPI, you can install the package directly:
 ```bash
-# Install core dependencies (SQLCipher wheels + OS keyring connector)
-pip install sqlcipher3-wheels keyring
+pip install epoch-engine
 ```
 
-### 2. Initialize the Environment
-Generate the initial database schema:
+### Option B: Install from Local Source (Development Mode)
+If installing from this source directory, you can build and install it locally using pip:
 ```bash
-python execute.py init
+# From the root of the project directory
+pip install .
 ```
+This automatically registers the global `epoch` command-line executable, so you do **not** need to manually configure aliases or profile scripts.
 
-### 3. Initialize Aegis Security (Encryption)
-Encrypt your database at rest using AES-256 and store the decryption key securely in your OS keychain:
+### Initialization & Aegis Security Setup
+Once installed, run these commands to configure your environment:
 ```bash
-python execute.py init-sec
-```
-Once activated, the tool will silently authenticate your sessions using your local machine's native secure vault (e.g., Windows Credential Manager).
+# 1. Initialize the database (creates schema in ~/.epoch/)
+epoch init
 
----
-
-## Global Command Configuration (Shell Alias)
-
-To use `epoch` from any terminal directory:
-
-### For Windows (PowerShell)
-If your PowerShell profile doesn't exist yet, create it and the parent directories first:
-```powershell
-New-Item -Path $PROFILE -Type File -Force
+# 2. Activate Aegis Security (AES-256 database encryption at rest)
+epoch init-sec
 ```
-Next, open your profile configuration:
-```powershell
-notepad $PROFILE
-```
-Add the following helper function at the bottom:
-```powershell
-function epoch {
-    python "C:\path\to\epoch\epoch.py" $args
-}
-```
-*(Replace `C:\path\to\epoch\epoch.py` with the absolute path to your file).*
-Save, exit Notepad, and restart your terminal.
-
-### For macOS / Linux (Bash or Zsh)
-Add this to your `~/.bashrc` or `~/.zshrc`:
-```bash
-alias epoch="python '/path/to/epoch/epoch.py'"
-```
-Run `source ~/.bashrc` or `source ~/.zshrc` to reload.
+Once activated, the tool will silently authenticate your sessions using your local machine's native secure vault (e.g., Windows Credential Manager or macOS Keychain). All database and state files are securely persisted in your user home directory: `~/.epoch/` (`C:\Users\Name\.epoch\`).
 
 ---
 
@@ -215,13 +189,24 @@ CREATE TABLE logs (
 
 ---
 
-## Design Architecture
+## State & Code Architecture
 
+### User State Directory (`~/.epoch/` or `C:\Users\Name\.epoch\`)
+```
+~/.epoch/
+├── execution_state.db          # AES-256 encrypted state database
+├── execution_state.db.bak      # Pre-encryption database backup
+├── accountability_ledger.md    # Permanent weekly retrospective log
+└── .aegis                      # Aegis encryption status flag
+```
+
+### Python Package Source Code
 ```
 epoch/
-├── epoch.py         CLI main runner script.
-├── execute.py       Auth gate check, CLI menu parse, and screen output formatting.
-├── database.py      SQLCipher connection handling, queries, and constraints.
-├── security.py      AES-256 key generator and OS native keychain wrapper.
-└── config.py        Global path configurations and monochromatic visual layouts.
+├── pyproject.toml   Python package build specification.
+├── epoch.py         CLI entry point wrapper.
+├── execute.py       Auth gate check, CLI core parser, and output formatter.
+├── database.py      SQLCipher connection handling and queries.
+├── security.py      AES-256 key generator and OS native keychain connector.
+└── config.py        Config mapping state files to ~/.epoch/ path.
 ```
