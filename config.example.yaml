@@ -1,0 +1,8 @@
+# config.example.yaml - Clone this locally to config.yaml
+wigs:
+  - id: 1
+    title: "Deploy Campus Navigation System: Complete Wi-Fi RSSI fingerprinting and node-graph routing"
+    deadline: "YYYY-MM-DD"
+  - id: 2
+    title: "Optimize Algorithmic Pricing: Drop Crude Oil Predictor MSE using XGBoost"
+    deadline: "YYYY-MM-DD"
