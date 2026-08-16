@@ -345,30 +345,37 @@ def cmd_board(args):
 
             history = database.get_lead_measure_history(lm['id'], dates_list)
 
+            # Determine window size (max 7 days, or elapsed days if recently created)
+            window_days = 7
+            if 'created_at' in lm and lm['created_at']:
+                try:
+                    c_date = datetime.strptime(lm['created_at'][:10], "%Y-%m-%d").date()
+                    elapsed = (today.date() - c_date).days + 1
+                    window_days = min(7, max(1, elapsed))
+                except Exception:
+                    window_days = 7
+
             bar_chars = []
             s_count = 0
-            l_count = 0
             for val in history:
                 if val == 1:
                     bar_chars.append(ASCII_BLOCK_SUCCESS)
                     s_count += 1
-                    l_count += 1
                 elif val == 0:
                     bar_chars.append(ASCII_BLOCK_FAILURE)
-                    l_count += 1
                 else:
                     bar_chars.append(ASCII_BLOCK_EMPTY)
 
             total_success_week += s_count
-            total_logged_week += l_count
+            total_logged_week += window_days
 
             bar = "".join(bar_chars)
-            rate = (s_count / l_count * 100) if l_count > 0 else 0.0
+            rate = (s_count / window_days * 100) if window_days > 0 else 0.0
 
             today_val = history[-1]
             today_tag = "DONE" if today_val == 1 else ("MISS" if today_val == 0 else "----")
 
-            print(f"  [{bar}]  {rate:5.1f}%  ({s_count}/{l_count})  today: {today_tag}")
+            print(f"  [{bar}]  {rate:5.1f}%  ({s_count}/{window_days})  today: {today_tag}")
 
     # Weekly aggregate
     overall_rate = (total_success_week / total_logged_week * 100) if total_logged_week > 0 else 0.0
@@ -400,12 +407,22 @@ def cmd_review(args):
         print(f"\n  {w['title']}")
         for lm in w['lead_measures']:
             history = database.get_lead_measure_history(lm['id'], dates_list)
+
+            # Determine window size (max 7 days, or elapsed days if recently created)
+            window_days = 7
+            if 'created_at' in lm and lm['created_at']:
+                try:
+                    c_date = datetime.strptime(lm['created_at'][:10], "%Y-%m-%d").date()
+                    elapsed = (today.date() - c_date).days + 1
+                    window_days = min(7, max(1, elapsed))
+                except Exception:
+                    window_days = 7
+
             s = sum(1 for v in history if v == 1)
-            l = sum(1 for v in history if v is not None)
             total_completions += s
-            total_logged += l
-            rate = (s / l * 100) if l > 0 else 0.0
-            print(f"    {lm['description']}: {rate:.1f}% ({s}/{l})")
+            total_logged += window_days
+            rate = (s / window_days * 100) if window_days > 0 else 0.0
+            print(f"    {lm['description']}: {rate:.1f}% ({s}/{window_days})")
 
     overall = (total_completions / total_logged * 100) if total_logged > 0 else 0.0
     print()
