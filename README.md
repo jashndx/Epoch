@@ -253,3 +253,10 @@ MIT
 ## Disclaimer & Attribution
 
 Epoch is an independent open-source project inspired by the methodology outlined in *The 4 Disciplines of Execution* (4DX) by Chris McChesney, Sean Covey, and Jim Huling. Epoch is not affiliated with, sponsored by, or endorsed by FranklinCovey Co. All trademarks belong to their respective owners.
+
+---
+
+## Acknowledgments
+
+Built in pair-programming collaboration with **Google Antigravity** (powered by Gemini).
+
