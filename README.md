@@ -258,5 +258,5 @@ Epoch is an independent open-source project inspired by the methodology outlined
 
 ## Acknowledgments
 
-Built in pair-programming collaboration with **Google Antigravity** (powered by Gemini).
+Developed using Google Antigravity (powered by Gemini) as an AI pair-programming assistant.
 
