@@ -22,16 +22,24 @@ Built on the **4 Disciplines of Execution (4DX)** and behavioral psychology — 
 
 ---
 
-## 30-Second Install
+## Installation & Setup
 
+### Option A: Install directly from GitHub
 ```bash
-# Install
-pip install epoch-engine
+pip install git+https://github.com/JashanLabs/Epoch.git
+```
 
-# Initialize
+### Option B: Install from PyPI (Production Release)
+```bash
+pip install epoch-engine
+```
+
+### Initialize Database & Security
+```bash
+# 1. Initialize local state database
 epoch init
 
-# (Optional) Activate AES-256 encryption
+# 2. Activate Aegis Protocol (AES-256 encryption + OS Keychain)
 epoch init-sec
 ```
 
