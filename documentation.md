@@ -29,12 +29,12 @@ Creates a new goal.
 | `--title` | Yes | Name of the project |
 | `--baseline` | Yes | Where you are starting from |
 | `--target` | Yes | Specific, measurable outcome |
-| `--deadline` | Yes | Target date in `YYYY-MM-DD` format |
+| `--deadline` | Yes | Target date in `DD-MM-YYYY` format |
 | `--status` | No | Initial status (default: `active`) |
 
 **Validation:**
 - Title, baseline, and target cannot be empty or whitespace-only
-- Deadline must be valid `YYYY-MM-DD` format
+- Deadline must be valid `DD-MM-YYYY` format
 - Past deadlines trigger a warning but are allowed
 - If 2 WIGs are already active, the system blocks creation
 
@@ -44,7 +44,7 @@ epoch wig add \
   --title "TerraCool System" \
   --baseline "Prototype phase" \
   --target "Finalize hybrid design at ₹2,500 device cost" \
-  --deadline "2026-09-15"
+  --deadline "15-09-2026"
 ```
 
 ---
@@ -84,11 +84,11 @@ Update fields on an existing goal. Only provided fields are changed.
 | `--title` | No | New title |
 | `--baseline` | No | New baseline metric |
 | `--target` | No | New target metric |
-| `--deadline` | No | New deadline (`YYYY-MM-DD`) |
+| `--deadline` | No | New deadline (`DD-MM-YYYY`) |
 
 **Example:**
 ```bash
-epoch wig edit 1 --deadline "2026-10-01" --target "Sub-5ms response"
+epoch wig edit 1 --deadline "01-10-2026" --target "Sub-5ms response"
 ```
 
 ---
@@ -210,7 +210,7 @@ Starts the logging sequence. The terminal loops through your active triggers and
 **Options:**
 | Flag | Description |
 |------|-------------|
-| `-d YYYY-MM-DD` | Back-log a missed entry for a previous day |
+| `-d DD-MM-YYYY` | Back-log a missed entry for a previous day |
 
 **Input Flow:**
 - Press `Enter` or `Y` → logged as success
@@ -225,7 +225,7 @@ Starts the logging sequence. The terminal loops through your active triggers and
 **Example:**
 ```bash
 epoch log
-epoch log --date 2026-08-10
+epoch log --date 10-08-2026
 ```
 
 ---
@@ -237,12 +237,12 @@ Remove an accidental log entry.
 **Arguments:**
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--date` | Yes | Date of the log (`YYYY-MM-DD`) |
+| `--date` | Yes | Date of the log (`DD-MM-YYYY`) |
 | `--lead-id` | Yes | Lead measure ID |
 
 **Example:**
 ```bash
-epoch log-delete --date 2026-08-14 --lead-id 2
+epoch log-delete --date 14-08-2026 --lead-id 2
 ```
 
 ---

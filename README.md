@@ -47,7 +47,7 @@ epoch wig add \
   --title "Ship analytics engine" \
   --baseline "No data tracking" \
   --target "Real-time pipeline, sub-10ms response" \
-  --deadline "2026-09-30"
+  --deadline "30-09-2026"
 ```
 
 ### 2. Create a Daily Trigger (Lead Measure)
@@ -70,7 +70,7 @@ epoch board
 ```
 ```
 ==============================================================
-  E P O C H                              2026-08-16  SAT
+  E P O C H                              16-08-2026  SAT
 ==============================================================
   STATUS: WINNING
 --------------------------------------------------------------
@@ -102,7 +102,7 @@ epoch review
 | Command | Description |
 |---------|-------------|
 | `epoch init` | Initialize database |
-| `epoch log [-d YYYY-MM-DD]` | Log daily execution (optional date override) |
+| `epoch log [-d DD-MM-YYYY]` | Log daily execution (optional date override) |
 | `epoch board [-l]` | Weekly scoreboard (`-l` to show shielded metrics) |
 | `epoch review` | Weekly retrospective → appended to accountability ledger |
 
@@ -138,7 +138,7 @@ epoch review
 | Command | Description |
 |---------|-------------|
 | `epoch export [--format json]` | Export all data as JSON |
-| `epoch log-delete --date YYYY-MM-DD --lead-id <id>` | Delete a log entry |
+| `epoch log-delete --date DD-MM-YYYY --lead-id <id>` | Delete a log entry |
 | `epoch --version` | Show version |
 
 ---

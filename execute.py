@@ -49,7 +49,28 @@ def _now():
 
 
 def _today_str():
+    """Return today's date in ISO format for DB storage."""
     return _now().strftime("%Y-%m-%d")
+
+
+def _today_display():
+    """Return today's date in DD-MM-YYYY for user display."""
+    return _now().strftime("%d-%m-%Y")
+
+
+def _parse_user_date(date_str):
+    """Parse DD-MM-YYYY from user input, return (iso_str, datetime)."""
+    dt = datetime.strptime(date_str, "%d-%m-%Y")
+    return dt.strftime("%Y-%m-%d"), dt
+
+
+def _to_display_date(iso_str):
+    """Convert YYYY-MM-DD to DD-MM-YYYY for display."""
+    try:
+        dt = datetime.strptime(iso_str, "%Y-%m-%d")
+        return dt.strftime("%d-%m-%Y")
+    except ValueError:
+        return iso_str
 
 
 def _day_label():
@@ -186,16 +207,19 @@ def cmd_export(args):
 
 def cmd_log(args):
     """Log daily lead measure completion. Target: <5 seconds."""
-    log_date = args.date if args.date else _today_str()
-
-    try:
-        parsed_date = datetime.strptime(log_date, "%Y-%m-%d")
+    if args.date:
+        try:
+            log_date, parsed_date = _parse_user_date(args.date)
+            display_date = args.date
+        except ValueError:
+            print(_err("  [!!] Invalid date. Use DD-MM-YYYY."))
+            sys.exit(1)
         if parsed_date.date() > _now().date():
             print(_err("  [!!] Cannot log for future dates."))
             sys.exit(1)
-    except ValueError:
-        print(_err("  [!!] Invalid date. Use YYYY-MM-DD."))
-        sys.exit(1)
+    else:
+        log_date = _today_str()
+        display_date = _today_display()
 
     wigs = database.get_active_wigs_with_measures()
     active_measures = []
@@ -210,7 +234,7 @@ def cmd_log(args):
     total = len(active_measures)
 
     print(_line())
-    print(f"  EPOCH LOG{log_date.rjust(HEADER_WIDTH - 13)}")
+    print(f"  EPOCH LOG{display_date.rjust(HEADER_WIDTH - 13)}")
     print(_line("-"))
 
     for idx, (w, lm) in enumerate(active_measures, 1):
@@ -248,7 +272,12 @@ def cmd_log(args):
 
 def cmd_log_delete(args):
     try:
-        database.delete_log(args.date, args.lead_id)
+        db_date, _ = _parse_user_date(args.date)
+    except ValueError:
+        print(_err("  [!!] Invalid date. Use DD-MM-YYYY."))
+        return
+    try:
+        database.delete_log(db_date, args.lead_id)
         print(_ok(f"  [OK] Log deleted for Lead ID {args.lead_id} on {args.date}"))
     except ValueError as e:
         print(_err(f"  [!!] {e}"))
@@ -294,7 +323,7 @@ def cmd_board(args):
     # ── Render ────────────────────────────────────────────────────────
     print()
     print(_line())
-    print(f"  E P O C H{(today_str + '  ' + _day_label()).rjust(HEADER_WIDTH - 13)}")
+    print(f"  E P O C H{(_today_display() + '  ' + _day_label()).rjust(HEADER_WIDTH - 13)}")
     print(_line())
     print(f"  STATUS: {status}")
     print(_line("-"))
@@ -398,7 +427,7 @@ def cmd_review(args):
         if not file_exists:
             f.write("# Accountability Ledger\n\n")
             f.write("Epoch execution retrospectives.\n\n---\n\n")
-        f.write(f"## {today.strftime('%Y-%m-%d %H:%M')}\n")
+        f.write(f"## {today.strftime('%d-%m-%Y %H:%M')}\n")
         f.write(f"- **Win-Rate**: {overall:.1f}% ({total_completions}/{total_logged})\n")
         f.write(f"- **What broke the system?**: {retro}\n")
         f.write(f"- **Adjustment**: {commit}\n\n---\n\n")
@@ -420,11 +449,11 @@ def cmd_wig_add(args):
 
     # Validate deadline
     try:
-        parsed_date = datetime.strptime(args.deadline, "%Y-%m-%d")
+        parsed_date = datetime.strptime(args.deadline, "%d-%m-%Y")
         if parsed_date.date() < _now().date():
             print(_warn("  [--] Warning: Deadline is in the past."))
     except ValueError:
-        print(_err("  [!!] Invalid deadline format. Use YYYY-MM-DD."))
+        print(_err("  [!!] Invalid deadline format. Use DD-MM-YYYY."))
         return
 
     try:
@@ -441,10 +470,10 @@ def cmd_wig_edit(args):
     if args.target is not None: kwargs['target_metric'] = args.target.strip()
     if args.deadline is not None:
         try:
-            datetime.strptime(args.deadline, "%Y-%m-%d")
+            datetime.strptime(args.deadline, "%d-%m-%Y")
             kwargs['deadline'] = args.deadline
         except ValueError:
-            print(_err("  [!!] Invalid deadline format. Use YYYY-MM-DD."))
+            print(_err("  [!!] Invalid deadline format. Use DD-MM-YYYY."))
             return
             
     if not kwargs:
@@ -584,10 +613,10 @@ def main():
         p_export.add_argument("--format", choices=["json", "csv"], default="json")
 
         p_log = sub.add_parser("log", help="Log daily lead measure execution (<5s)")
-        p_log.add_argument("-d", "--date", help="Override date (YYYY-MM-DD)")
+        p_log.add_argument("-d", "--date", help="Override date (DD-MM-YYYY)")
 
         p_log_del = sub.add_parser("log-delete", help="Delete a log entry")
-        p_log_del.add_argument("--date", required=True, help="Date (YYYY-MM-DD)")
+        p_log_del.add_argument("--date", required=True, help="Date (DD-MM-YYYY)")
         p_log_del.add_argument("--lead-id", type=int, required=True, help="Lead measure ID")
 
         p_board = sub.add_parser("board", help="Monochromatic scoreboard with Goal Shielding")

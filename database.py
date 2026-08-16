@@ -169,9 +169,9 @@ def add_wig(title, baseline_metric, target_metric, deadline, status='active'):
         raise ValueError("Target metric cannot be empty.")
     
     try:
-        datetime.strptime(deadline, "%Y-%m-%d")
+        datetime.strptime(deadline, "%d-%m-%Y")
     except ValueError:
-        raise ValueError("Deadline must be in YYYY-MM-DD format.")
+        raise ValueError("Deadline must be in DD-MM-YYYY format.")
 
     with get_db_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -267,9 +267,9 @@ def update_wig(wig_id, **kwargs):
         
     if 'deadline' in kwargs:
         try:
-            datetime.strptime(kwargs['deadline'], "%Y-%m-%d")
+            datetime.strptime(kwargs['deadline'], "%d-%m-%Y")
         except ValueError:
-            raise ValueError("Deadline must be in YYYY-MM-DD format.")
+            raise ValueError("Deadline must be in DD-MM-YYYY format.")
         updates.append("deadline = ?")
         params.append(kwargs['deadline'])
 
