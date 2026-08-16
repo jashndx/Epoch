@@ -24,14 +24,9 @@ Built on the **4 Disciplines of Execution (4DX)** and behavioral psychology — 
 
 ## Installation & Setup
 
-### Option A: Install directly from GitHub
+### Install directly from GitHub
 ```bash
 pip install git+https://github.com/JashanLabs/Epoch.git
-```
-
-### Option B: Install from PyPI (Production Release)
-```bash
-pip install epoch-engine
 ```
 
 ### Initialize Database & Security
