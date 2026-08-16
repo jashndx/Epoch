@@ -233,6 +233,7 @@ epoch/
 └── config.py        Paths, constants, constraints
 ```
 
+
 ### Requirements
 - Python ≥ 3.10
 - `sqlcipher3-wheels` — AES-256 database encryption
@@ -243,3 +244,9 @@ epoch/
 ## License
 
 MIT
+
+---
+
+## Disclaimer & Attribution
+
+Epoch is an independent open-source project inspired by the methodology outlined in *The 4 Disciplines of Execution* (4DX) by Chris McChesney, Sean Covey, and Jim Huling. Epoch is not affiliated with, sponsored by, or endorsed by FranklinCovey Co. All trademarks belong to their respective owners.
