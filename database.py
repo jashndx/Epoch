@@ -6,7 +6,7 @@ Falls back to plain sqlite3 when security is not initialized.
 
 import sqlite3 as _plain_sqlite3
 from datetime import datetime
-from config import DB_PATH, DB_BACKUP_PATH
+from config import DB_PATH, DB_BACKUP_PATH, MAX_ACTIVE_WIGS, MAX_LEADS_PER_WIG, VALID_WIG_STATUSES
 
 # Try to import SQLCipher; fall back to plain sqlite3
 try:
@@ -37,13 +37,34 @@ def get_db_connection():
         conn.row_factory = _sqlcipher.Row
         # Unlock the database with the AES-256 key (hex-encoded PRAGMA)
         conn.execute(f"PRAGMA key = \"x'{_encryption_key}'\";")
+        try:
+            conn.execute("SELECT count(*) FROM sqlite_master;")
+        except _sqlcipher.DatabaseError as e:
+            conn.close()
+            raise RuntimeError("Failed to decrypt database. Invalid key.") from e
+        
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
         conn.execute("PRAGMA foreign_keys = ON;")
     else:
         conn = _plain_sqlite3.connect(DB_PATH)
         conn.row_factory = _plain_sqlite3.Row
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
         conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
+def migrate_schema(conn):
+    """Migrate database schema (e.g. adding missing columns)."""
+    try:
+        conn.execute("ALTER TABLE wigs ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass # Column might already exist, or another error
+        
+    try:
+        conn.execute("ALTER TABLE lead_measures ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
 
 def init_db():
     """Initialize the SQLite/SQLCipher database schema if tables do not exist."""
@@ -56,7 +77,8 @@ def init_db():
                 baseline_metric TEXT NOT NULL,
                 target_metric TEXT NOT NULL,
                 deadline TEXT NOT NULL,
-                status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'archived'))
+                status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'dropped', 'archived')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
             );
         """)
 
@@ -68,6 +90,7 @@ def init_db():
                 description TEXT NOT NULL,
                 if_then_trigger TEXT NOT NULL,
                 daily_binary_target INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
                 FOREIGN KEY(wig_id) REFERENCES wigs(id) ON DELETE CASCADE
             );
         """)
@@ -82,6 +105,7 @@ def init_db():
                 FOREIGN KEY(lead_measure_id) REFERENCES lead_measures(id) ON DELETE CASCADE
             );
         """)
+        migrate_schema(conn)
         conn.commit()
 
 
@@ -136,16 +160,30 @@ def count_active_wigs(conn):
 
 
 def add_wig(title, baseline_metric, target_metric, deadline, status='active'):
-    """Add a WIG, enforcing the rule that at most 2 active WIGs are allowed."""
+    """Add a WIG, enforcing the rule that at most MAX_ACTIVE_WIGS active WIGs are allowed."""
+    if not title or not title.strip():
+        raise ValueError("Title cannot be empty.")
+    if not baseline_metric or not baseline_metric.strip():
+        raise ValueError("Baseline metric cannot be empty.")
+    if not target_metric or not target_metric.strip():
+        raise ValueError("Target metric cannot be empty.")
+    
+    try:
+        datetime.strptime(deadline, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError("Deadline must be in YYYY-MM-DD format.")
+
     with get_db_connection() as conn:
-        if status == 'active' and count_active_wigs(conn) >= 2:
-            raise ValueError("Focus constraint: A maximum of 2 active Wildly Important Goals (WIGs) are allowed to prevent system overload.")
+        conn.execute('BEGIN IMMEDIATE')
+        if status == 'active' and count_active_wigs(conn) >= MAX_ACTIVE_WIGS:
+            conn.rollback()
+            raise ValueError(f"Focus constraint: A maximum of {MAX_ACTIVE_WIGS} active Wildly Important Goals (WIGs) are allowed to prevent system overload.")
 
         cursor = conn.cursor()
         cursor.execute("""
             INSERT INTO wigs (title, baseline_metric, target_metric, deadline, status)
             VALUES (?, ?, ?, ?, ?)
-        """, (title, baseline_metric, target_metric, deadline, status))
+        """, (title.strip(), baseline_metric.strip(), target_metric.strip(), deadline, status))
         conn.commit()
         return cursor.lastrowid
 
@@ -153,27 +191,48 @@ def add_wig(title, baseline_metric, target_metric, deadline, status='active'):
 def update_wig_status(wig_id, status):
     """Update a WIG status, enforcing the active WIG limit."""
     with get_db_connection() as conn:
-        if status == 'active':
-            # Check if this WIG is already active, if not check the limit
-            cursor = conn.cursor()
-            cursor.execute("SELECT status FROM wigs WHERE id = ?", (wig_id,))
-            row = cursor.fetchone()
-            if row and row['status'] != 'active':
-                if count_active_wigs(conn) >= 2:
-                    raise ValueError("Focus constraint: A maximum of 2 active Wildly Important Goals (WIGs) are allowed to prevent system overload.")
+        conn.execute('BEGIN IMMEDIATE')
+        
+        cursor = conn.cursor()
+        cursor.execute("SELECT status FROM wigs WHERE id = ?", (wig_id,))
+        row = cursor.fetchone()
+        
+        if not row:
+            conn.rollback()
+            raise ValueError(f"WIG ID {wig_id} does not exist.")
+            
+        if status == 'active' and row['status'] != 'active':
+            if count_active_wigs(conn) >= MAX_ACTIVE_WIGS:
+                conn.rollback()
+                raise ValueError(f"Focus constraint: A maximum of {MAX_ACTIVE_WIGS} active Wildly Important Goals (WIGs) are allowed to prevent system overload.")
 
-        conn.execute("UPDATE wigs SET status = ? WHERE id = ?", (status, wig_id))
+        cursor.execute("UPDATE wigs SET status = ? WHERE id = ?", (status, wig_id))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"WIG ID {wig_id} does not exist.")
         conn.commit()
 
 
 def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1):
     """Add a lead measure to an existing WIG."""
     with get_db_connection() as conn:
-        # Check that WIG exists
+        conn.execute('BEGIN IMMEDIATE')
         cursor = conn.cursor()
-        cursor.execute("SELECT id FROM wigs WHERE id = ?", (wig_id,))
-        if not cursor.fetchone():
+        cursor.execute("SELECT status FROM wigs WHERE id = ?", (wig_id,))
+        row = cursor.fetchone()
+        if not row:
+            conn.rollback()
             raise ValueError(f"WIG ID {wig_id} does not exist.")
+        
+        if row['status'] != 'active':
+            conn.rollback()
+            raise ValueError(f"Cannot add lead measure: WIG ID {wig_id} is {row['status']}, must be active.")
+            
+        cursor.execute("SELECT COUNT(*) FROM lead_measures WHERE wig_id = ?", (wig_id,))
+        lead_count = cursor.fetchone()[0]
+        if lead_count >= MAX_LEADS_PER_WIG:
+            conn.rollback()
+            raise ValueError(f"Maximum of {MAX_LEADS_PER_WIG} lead measures allowed per WIG.")
 
         cursor.execute("""
             INSERT INTO lead_measures (wig_id, description, if_then_trigger, daily_binary_target)
@@ -183,30 +242,160 @@ def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1
         return cursor.lastrowid
 
 
-def get_active_wigs_with_measures():
-    """Retrieve active WIGs and their associated lead measures."""
+def update_wig(wig_id, **kwargs):
+    """Update a WIG's fields."""
+    updates = []
+    params = []
+    
+    if 'title' in kwargs:
+        if not kwargs['title'] or not kwargs['title'].strip():
+            raise ValueError("Title cannot be empty.")
+        updates.append("title = ?")
+        params.append(kwargs['title'].strip())
+        
+    if 'baseline_metric' in kwargs:
+        if not kwargs['baseline_metric'] or not kwargs['baseline_metric'].strip():
+            raise ValueError("Baseline metric cannot be empty.")
+        updates.append("baseline_metric = ?")
+        params.append(kwargs['baseline_metric'].strip())
+        
+    if 'target_metric' in kwargs:
+        if not kwargs['target_metric'] or not kwargs['target_metric'].strip():
+            raise ValueError("Target metric cannot be empty.")
+        updates.append("target_metric = ?")
+        params.append(kwargs['target_metric'].strip())
+        
+    if 'deadline' in kwargs:
+        try:
+            datetime.strptime(kwargs['deadline'], "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("Deadline must be in YYYY-MM-DD format.")
+        updates.append("deadline = ?")
+        params.append(kwargs['deadline'])
+
+    if not updates:
+        return True
+
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        
+        query = f"UPDATE wigs SET {', '.join(updates)} WHERE id = ?"
+        params.append(wig_id)
+        
+        cursor.execute(query, tuple(params))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"WIG ID {wig_id} does not exist.")
+            
+        conn.commit()
+        return True
+
+
+def delete_wig(wig_id):
+    """Delete a WIG by ID. CASCADE handles leads and logs."""
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM wigs WHERE id = ?", (wig_id,))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"WIG ID {wig_id} does not exist.")
+        conn.commit()
+
+
+def update_lead_measure(lead_id, **kwargs):
+    """Update lead measure fields."""
+    updates = []
+    params = []
+    
+    if 'description' in kwargs:
+        updates.append("description = ?")
+        params.append(kwargs['description'])
+    if 'if_then_trigger' in kwargs:
+        updates.append("if_then_trigger = ?")
+        params.append(kwargs['if_then_trigger'])
+        
+    if not updates:
+        return True
+
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        
+        query = f"UPDATE lead_measures SET {', '.join(updates)} WHERE id = ?"
+        params.append(lead_id)
+        
+        cursor.execute(query, tuple(params))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"Lead measure ID {lead_id} does not exist.")
+            
+        conn.commit()
+        return True
+
+
+def delete_lead_measure(lead_id):
+    """Delete a lead measure by ID. CASCADE handles logs."""
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM lead_measures WHERE id = ?", (lead_id,))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"Lead measure ID {lead_id} does not exist.")
+        conn.commit()
+
+
+def delete_log(date_str, lead_measure_id):
+    """Delete a specific log entry."""
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM logs WHERE date = ? AND lead_measure_id = ?", (date_str, lead_measure_id))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"Log for date {date_str} and lead ID {lead_measure_id} does not exist.")
+        conn.commit()
+
+
+def get_wigs_by_status(status_filter=None):
+    """Retrieve WIGs optionally filtered by status, and their associated lead measures."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM wigs WHERE status = 'active'")
+        if status_filter and status_filter != 'all':
+            cursor.execute("SELECT * FROM wigs WHERE status = ?", (status_filter,))
+        else:
+            cursor.execute("SELECT * FROM wigs")
+            
         wigs = [dict(row) for row in cursor.fetchall()]
 
         for w in wigs:
             cursor.execute("SELECT * FROM lead_measures WHERE wig_id = ?", (w['id'],))
             w['lead_measures'] = [dict(row) for row in cursor.fetchall()]
         return wigs
+
+
+def get_leads_for_active_wigs():
+    """Returns leads only for WIGs with status='active'."""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT lm.* FROM lead_measures lm
+            JOIN wigs w ON lm.wig_id = w.id
+            WHERE w.status = 'active'
+        """)
+        return [dict(row) for row in cursor.fetchall()]
+
+
+def get_active_wigs_with_measures():
+    """Retrieve active WIGs and their associated lead measures."""
+    return get_wigs_by_status('active')
 
 
 def get_all_wigs_with_measures():
     """Retrieve all WIGs and their associated lead measures."""
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM wigs")
-        wigs = [dict(row) for row in cursor.fetchall()]
-
-        for w in wigs:
-            cursor.execute("SELECT * FROM lead_measures WHERE wig_id = ?", (w['id'],))
-            w['lead_measures'] = [dict(row) for row in cursor.fetchall()]
-        return wigs
+    return get_wigs_by_status('all')
 
 
 def log_lead_measure(date_str, lead_measure_id, binary_success):

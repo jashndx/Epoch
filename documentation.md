@@ -1,70 +1,201 @@
-# Epoch Execution Engine: End-User Documentation
+# Epoch — End-User Documentation
 
-Epoch is a local, terminal-first environment designed to enforce focus and eliminate decision fatigue. It uses a monochromatic aesthetic, AES-256 local encryption, and strict database constraints to manage your engineering and research pipelines.
+Complete guide to every command in the Epoch execution engine. Read the [README](README.md) first for a 2-minute overview.
+
+---
+
+## Table of Contents
+
+1. [Goal Management (WIGs)](#1-goal-management-wigs)
+2. [Action Triggers (Lead Measures)](#2-action-triggers-lead-measures)
+3. [Daily Execution & Tracking](#3-daily-execution--tracking)
+4. [Weekly Calibration](#4-weekly-calibration)
+5. [Data Export & Cleanup](#5-data-export--cleanup)
+6. [Security & Infrastructure (Aegis Protocol)](#6-security--infrastructure-aegis-protocol)
 
 ---
 
 ## 1. Goal Management (WIGs)
 
-The system restricts you to a maximum of **2 active Wildly Important Goals** at any given time. You cannot bypass this; attempting to add a third will result in a system rejection.
+The system restricts you to a maximum of **2 active Wildly Important Goals** at any time. This is enforced at the database level — you cannot bypass it.
 
 ### `epoch wig add`
-Creates a new primary objective.
 
-#### Arguments
-- `--title`: The name of the project.
-- `--baseline`: Where you are starting from.
-- `--target`: The specific, measurable outcome.
-- `--deadline`: Target deadline in `YYYY-MM-DD` format.
+Creates a new goal.
 
-#### Example
+**Arguments:**
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--title` | Yes | Name of the project |
+| `--baseline` | Yes | Where you are starting from |
+| `--target` | Yes | Specific, measurable outcome |
+| `--deadline` | Yes | Target date in `YYYY-MM-DD` format |
+| `--status` | No | Initial status (default: `active`) |
+
+**Validation:**
+- Title, baseline, and target cannot be empty or whitespace-only
+- Deadline must be valid `YYYY-MM-DD` format
+- Past deadlines trigger a warning but are allowed
+- If 2 WIGs are already active, the system blocks creation
+
+**Example:**
 ```bash
 epoch wig add \
   --title "TerraCool System" \
   --baseline "Prototype phase" \
   --target "Finalize hybrid design at ₹2,500 device cost" \
-  --deadline "2026-06-15"
+  --deadline "2026-09-15"
 ```
 
+---
+
 ### `epoch wig list`
-Displays your active and archived goals, their metrics, and the number of behavioral triggers currently attached to them.
+
+Lists your goals. **Defaults to active goals only** so completed/dropped projects don't clutter your view.
+
+**Options:**
+| Flag | Description |
+|------|-------------|
+| `--status active\|completed\|dropped\|archived\|all` | Filter by status (default: `active`) |
+| `-a` / `--all` | Shortcut for `--status all` |
+
+**Examples:**
+```bash
+# Show only active goals (default)
+epoch wig list
+
+# Show everything
+epoch wig list --all
+
+# Show only completed goals
+epoch wig list --status completed
+```
+
+---
+
+### `epoch wig edit`
+
+Update fields on an existing goal. Only provided fields are changed.
+
+**Arguments:**
+| Flag | Required | Description |
+|------|----------|-------------|
+| `<id>` | Yes | WIG ID (positional) |
+| `--title` | No | New title |
+| `--baseline` | No | New baseline metric |
+| `--target` | No | New target metric |
+| `--deadline` | No | New deadline (`YYYY-MM-DD`) |
+
+**Example:**
+```bash
+epoch wig edit 1 --deadline "2026-10-01" --target "Sub-5ms response"
+```
+
+---
 
 ### `epoch wig status`
-Updates the state of a goal. You must archive or complete an existing goal to free up bandwidth for a new one.
 
-#### Arguments
-- `<id>`: The numerical ID of the WIG.
-- `<status>`: Target status (must be `active`, `completed`, or `archived`).
+Change the lifecycle status of a goal. Completing or dropping a goal frees up an active slot for a new one.
 
-#### Example
+**Arguments:**
+- `<id>` — WIG ID
+- `<status>` — One of: `active`, `completed`, `dropped`, `archived`
+
+**Example:**
 ```bash
 epoch wig status 1 completed
+epoch wig status 2 dropped
+```
+
+---
+
+### `epoch wig delete`
+
+Permanently deletes a goal and all its associated lead measures and logs. **Requires confirmation.**
+
+**Example:**
+```bash
+epoch wig delete 1
+# Delete WIG 'TerraCool System' and all its leads/logs? [y/N]:
 ```
 
 ---
 
 ## 2. Action Triggers (Lead Measures)
 
-Lead measures bridge the gap between intention and action. They must be formatted as conditional **If/Then** statements.
+Lead measures bridge intention and action. They must be formatted as conditional **If/Then** statements.
+
+**Constraints:**
+- Can only be added to **active** WIGs (not completed/dropped/archived)
+- Maximum **10 lead measures per WIG**
 
 ### `epoch lead add`
-Binds a new daily action to an existing WIG.
 
-#### Arguments
-- `--wig-id`: The ID of the WIG this habit supports.
-- `--desc`: A short label for the terminal UI.
-- `--trigger`: The specific conditional logic.
+Binds a new daily action trigger to an existing active WIG.
 
-#### Example
+**Arguments:**
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--wig-id` | Yes | ID of the active WIG |
+| `--desc` | Yes | Short label for the terminal UI |
+| `--trigger` | Yes | The If/Then conditional logic |
+
+**Example:**
 ```bash
 epoch lead add \
   --wig-id 1 \
   --desc "Model Optimization" \
-  --trigger "If I complete my daily Playwright scraping run, then I will immediately spend 30 minutes tuning Random Forest models."
+  --trigger "If I complete my daily standup, then I will immediately spend 30 minutes tuning models."
 ```
 
+---
+
 ### `epoch lead list`
-Prints a clean summary of your active behavioral triggers so you know exactly what your operational anchors are for the day.
+
+Lists your triggers. **Defaults to active WIGs only.**
+
+**Options:**
+| Flag | Description |
+|------|-------------|
+| `-a` / `--all` | Show triggers from all WIGs (including completed/dropped) |
+
+**Example:**
+```bash
+# Active WIG triggers only
+epoch lead list
+
+# Everything
+epoch lead list --all
+```
+
+---
+
+### `epoch lead edit`
+
+Update a lead measure's description or trigger.
+
+**Arguments:**
+| Flag | Required | Description |
+|------|----------|-------------|
+| `<id>` | Yes | Lead measure ID (positional) |
+| `--desc` | No | New description |
+| `--trigger` | No | New If/Then trigger |
+
+**Example:**
+```bash
+epoch lead edit 3 --trigger "If I sit down at my desk after lunch, then I will immediately code for 45 minutes."
+```
+
+---
+
+### `epoch lead delete`
+
+Permanently deletes a trigger and all its logs. **Requires confirmation.**
+
+```bash
+epoch lead delete 3
+# Delete Lead Measure 3 and all its logs? [y/N]:
+```
 
 ---
 
@@ -73,57 +204,146 @@ Prints a clean summary of your active behavioral triggers so you know exactly wh
 These are the commands you use in your sub-5-second daily workflow.
 
 ### `epoch log`
-Initiates the logging sequence. The terminal will loop through your active Lead Measures and ask if you executed the trigger.
 
-#### Options
-- `-d` or `--date`: Allows you to back-log a missed entry for a previous day.
+Starts the logging sequence. The terminal loops through your active triggers and asks if you executed each one.
 
-#### Example
+**Options:**
+| Flag | Description |
+|------|-------------|
+| `-d YYYY-MM-DD` | Back-log a missed entry for a previous day |
+
+**Input Flow:**
+- Press `Enter` or `Y` → logged as success
+- Type `n` → logged as failure
+- Invalid input → hint shown after 3 attempts
+- Already logged for this date → prompted to overwrite or skip
+
+**Safeguards:**
+- Future dates are blocked
+- Ctrl+C exits cleanly (no traceback)
+
+**Example:**
 ```bash
-epoch log --date 2026-05-25
+epoch log
+epoch log --date 2026-08-10
 ```
 
-#### Input Flow
-Press `Y` (or just hit `Enter`) to log a success, or type `n` for a failure.
+---
+
+### `epoch log-delete`
+
+Remove an accidental log entry.
+
+**Arguments:**
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--date` | Yes | Date of the log (`YYYY-MM-DD`) |
+| `--lead-id` | Yes | Lead measure ID |
+
+**Example:**
+```bash
+epoch log-delete --date 2026-08-14 --lead-id 2
+```
+
+---
 
 ### `epoch board`
-Renders your all-black, monochromatic weekly scoreboard. It calculates your rolling win-rate using ASCII blocks (`████░░`).
 
-#### Goal Shielding
-By default, between Monday and Saturday, the board hides your long-term target metrics so you stay entirely focused on daily inputs.
+Renders your monochromatic weekly scoreboard with ASCII progress bars.
 
-#### Options
-- `-l` or `--show-lagging`: Bypasses Goal Shielding and forces the UI to display the lagging outcome metrics on a weekday.
-
-#### Example
-```bash
-epoch board -l
 ```
+  [██████░]   85.7%  (6/7)  today: DONE
+```
+
+**Goal Shielding:** Mon–Sat, the board hides your long-term target metrics so you stay focused on daily inputs. Use `-l` to override.
+
+**Options:**
+| Flag | Description |
+|------|-------------|
+| `-l` / `--show-lagging` | Show lagging metrics even on weekdays |
 
 ---
 
 ## 4. Weekly Calibration
 
-To prevent burnout and identify friction, the system forces a hard reset at the end of the week.
-
 ### `epoch review`
-Calculates your absolute win-rate percentage for the past 7 days across all projects. It then pauses the terminal and requires you to input answers to two prompts:
+
+Calculates your absolute win-rate for the past 7 days, then requires you to answer:
+
 1. *What broke the system this week?*
 2. *What is the specific adjustment for next week?*
 
-Your answers, along with your win-rate, are permanently appended to `accountability_ledger.md` (stored inside your local `~/.epoch/` directory) for historical analysis.
+Your answers and win-rate are permanently appended to `~/.epoch/accountability_ledger.md`. This file is append-only by design — no editing history.
 
 ---
 
-## 5. Security & Infrastructure (The Aegis Protocol)
+## 5. Data Export & Cleanup
 
-Epoch ensures your execution data never leaks and never requires a manual password during daily use.
+### `epoch export`
+
+Export all WIGs, lead measures, and their data as structured JSON.
+
+**Options:**
+| Flag | Description |
+|------|-------------|
+| `--format json` | Output format (default: `json`) |
+
+**Example:**
+```bash
+# Print to terminal
+epoch export
+
+# Save to file
+epoch export > my_data.json
+```
+
+---
+
+## 6. Security & Infrastructure (Aegis Protocol)
+
+Epoch ensures your data never leaks and never requires a manual password during daily use.
 
 ### `epoch init`
-Generates the base SQLite database and tables inside the `~/.epoch/` directory. Typically only run once on a fresh machine.
+
+Creates the base database and tables in `~/.epoch/`. Run once on a fresh machine.
 
 ### `epoch init-sec`
-Upgrades the database to AES-256 encryption using SQLCipher. It generates a 256-bit cryptographic key and permanently stores it in your operating system's native keychain (e.g., Windows Credential Manager or macOS Keychain). Once activated, running any command silently pings your OS for biometric or native authentication.
+
+Upgrades the database to AES-256 encryption using SQLCipher:
+1. Generates a 256-bit cryptographic key
+2. Stores it in your OS native keychain
+3. Migrates existing data to the encrypted database
+4. Activates the auth gate
+
+Once activated, all commands silently authenticate through your OS keychain.
 
 ### `epoch export-key`
-Outputs your raw encryption key to the terminal. This is a critical failsafe. If you wipe your computer or reinstall your OS, your native keychain is deleted. If you do not have this key saved in an external password manager, your database is permanently unrecoverable.
+
+Outputs your raw encryption key to the terminal. **Critical failsafe.** If you wipe your machine or reinstall your OS, the keychain is deleted. Without this key backed up, your database is **permanently unrecoverable**.
+
+```bash
+epoch export-key
+# Store the output in a password manager immediately.
+```
+
+### `epoch import-key`
+
+Restores your encryption key on a new machine. Use this when migrating to a new laptop or after an OS reinstall.
+
+**Steps:**
+1. Copy your `~/.epoch/execution_state.db` to the new machine
+2. Run `epoch import-key <your-64-char-hex-key>`
+3. The system validates the key, stores it in the OS keychain, and activates Aegis
+
+```bash
+epoch import-key a1b2c3d4e5f6...your64charhexkey
+```
+
+### `epoch --version`
+
+Displays the current version of Epoch.
+
+```bash
+epoch --version
+# epoch 0.2.0
+```

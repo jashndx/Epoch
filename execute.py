@@ -10,6 +10,7 @@ import argparse
 import sys
 from datetime import datetime, timedelta
 import os
+import json
 
 # Reconfigure stdout/stderr to UTF-8 to handle block characters on Windows
 try:
@@ -21,15 +22,15 @@ except Exception:
     pass
 
 from config import (
-    DB_PATH, LEDGER_PATH,
+    VERSION, DB_PATH, LEDGER_PATH,
     ASCII_BLOCK_SUCCESS, ASCII_BLOCK_FAILURE, ASCII_BLOCK_EMPTY,
-    SHIELDED_WEEKDAYS
+    SHIELDED_WEEKDAYS, VALID_WIG_STATUSES, MAX_ACTIVE_WIGS, MAX_LEADS_PER_WIG
 )
 import database
 import security
 
 # ──────────────────────────────────────────────────────────────────────
-# Constants
+# Constants & Helpers
 # ──────────────────────────────────────────────────────────────────────
 HEADER_WIDTH = 62
 INNER_WIDTH = HEADER_WIDTH - 2  # inside the box
@@ -55,6 +56,20 @@ def _day_label():
     return _now().strftime("%A").upper()[:3]
 
 
+def _ok(msg): return f"\033[92m{msg}\033[0m"  # green
+def _err(msg): return f"\033[91m{msg}\033[0m"  # red  
+def _warn(msg): return f"\033[93m{msg}\033[0m"  # yellow
+def _dim(msg): return f"\033[90m{msg}\033[0m"  # gray
+
+
+def _safe_input(prompt):
+    try:
+        return input(prompt)
+    except (KeyboardInterrupt, EOFError):
+        print("\n  [--] Interrupted.")
+        sys.exit(0)
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Auth Gate
 # ──────────────────────────────────────────────────────────────────────
@@ -67,6 +82,9 @@ def authenticate():
     No marker = plain mode (backward compat).
     """
     if security.is_security_initialized():
+        if not database.SQLCIPHER_AVAILABLE:
+            print(_err("[!!] Aegis encryption is active but sqlcipher3 is not installed. Run: pip install sqlcipher3-wheels"))
+            sys.exit(1)
         key = security.retrieve_key()
         if key is None:
             security.access_denied()
@@ -82,9 +100,9 @@ def cmd_init(args):
     database.init_db()
     seeded = database.seed_data()
     if seeded:
-        print("  [OK] Database initialized. WIGs and Lead Measures seeded.")
+        print(_ok("  [OK] Database initialized. WIGs and Lead Measures seeded."))
     else:
-        print("  [OK] Database verified. No seeding required.")
+        print(_ok("  [OK] Database verified. No seeding required."))
 
 
 def cmd_init_sec(args):
@@ -94,7 +112,7 @@ def cmd_init_sec(args):
         return
 
     if not database.SQLCIPHER_AVAILABLE:
-        print("  [!!] sqlcipher3 not installed. Run: pip install sqlcipher3-wheels")
+        print(_err("  [!!] sqlcipher3 not installed. Run: pip install sqlcipher3-wheels"))
         sys.exit(1)
 
     print(_line())
@@ -146,14 +164,37 @@ def cmd_export_key(args):
     print(_line())
 
 
+def cmd_import_key(args):
+    try:
+        security.import_key(args.key_hex)
+        print(_ok("  [OK] Key successfully imported and stored."))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_export(args):
+    wigs = database.get_all_wigs_with_measures()
+    if args.format == 'json':
+        data = {'wigs': wigs}
+        print(json.dumps(data, indent=2))
+    elif args.format == 'csv':
+        print(_err("  [!!] CSV export not implemented yet. Use JSON."))
+    else:
+        data = {'wigs': wigs}
+        print(json.dumps(data, indent=2))
+
+
 def cmd_log(args):
     """Log daily lead measure completion. Target: <5 seconds."""
     log_date = args.date if args.date else _today_str()
 
     try:
-        datetime.strptime(log_date, "%Y-%m-%d")
+        parsed_date = datetime.strptime(log_date, "%Y-%m-%d")
+        if parsed_date.date() > _now().date():
+            print(_err("  [!!] Cannot log for future dates."))
+            sys.exit(1)
     except ValueError:
-        print("  [!!] Invalid date. Use YYYY-MM-DD.")
+        print(_err("  [!!] Invalid date. Use YYYY-MM-DD."))
         sys.exit(1)
 
     wigs = database.get_active_wigs_with_measures()
@@ -180,21 +221,37 @@ def cmd_log(args):
         hint = ""
         if existing is not None:
             hint = f" (logged: {'Y' if existing == 1 else 'N'})"
+            choice = _safe_input(_warn(f"  Already logged for this date. Overwrite? [y/N]: ")).strip().lower()
+            if choice not in ('y', 'yes'):
+                continue
 
+        invalid_attempts = 0
         while True:
-            choice = input(f"  Completed?{hint} [Y/n]: ").strip().lower()
+            choice = _safe_input(f"  Completed?{hint} [Y/n]: ").strip().lower()
             if choice in ('', 'y', 'yes'):
                 success = 1
                 break
             elif choice in ('n', 'no'):
                 success = 0
                 break
+            else:
+                invalid_attempts += 1
+                if invalid_attempts >= 3:
+                    print(_dim("  Hint: Use 'y' for yes, 'n' for no, or press Enter for yes."))
 
         database.log_lead_measure(log_date, lm['id'], success)
 
     print(_line("-"))
-    print(f"  [LOGGED] {total}/{total} measures recorded.")
+    print(_ok(f"  [LOGGED] {total}/{total} measures recorded."))
     print(_line())
+
+
+def cmd_log_delete(args):
+    try:
+        database.delete_log(args.date, args.lead_id)
+        print(_ok(f"  [OK] Log deleted for Lead ID {args.lead_id} on {args.date}"))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
 
 
 def cmd_board(args):
@@ -328,8 +385,8 @@ def cmd_review(args):
     print(_line("-"))
 
     print()
-    retro = input("  What broke the system this week?\n  > ").strip()
-    commit = input("\n  What is the specific adjustment for next week?\n  > ").strip()
+    retro = _safe_input("  What broke the system this week?\n  > ").strip()
+    commit = _safe_input("\n  What is the specific adjustment for next week?\n  > ").strip()
 
     if not retro:
         retro = "No obstacles reported."
@@ -347,65 +404,155 @@ def cmd_review(args):
         f.write(f"- **Adjustment**: {commit}\n\n---\n\n")
 
     print()
-    print(f"  [LOGGED] Retrospective appended to accountability_ledger.md")
+    print(_ok(f"  [LOGGED] Retrospective appended to accountability_ledger.md"))
     print(_line())
 
 
 def cmd_wig_add(args):
+    # Validate fields
+    title = args.title.strip()
+    baseline = args.baseline.strip()
+    target = args.target.strip()
+    
+    if not title or not baseline or not target:
+        print(_err("  [!!] Title, baseline, and target cannot be empty."))
+        return
+
+    # Validate deadline
     try:
-        wid = database.add_wig(args.title, args.baseline, args.target, args.deadline, args.status)
-        print(f"  [OK] WIG created. ID: {wid}")
+        parsed_date = datetime.strptime(args.deadline, "%Y-%m-%d")
+        if parsed_date.date() < _now().date():
+            print(_warn("  [--] Warning: Deadline is in the past."))
+    except ValueError:
+        print(_err("  [!!] Invalid deadline format. Use YYYY-MM-DD."))
+        return
+
+    try:
+        wid = database.add_wig(title, baseline, target, args.deadline, args.status)
+        print(_ok(f"  [OK] WIG created. ID: {wid}"))
     except ValueError as e:
-        print(f"  [!!] {e}")
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_wig_edit(args):
+    kwargs = {}
+    if args.title is not None: kwargs['title'] = args.title.strip()
+    if args.baseline is not None: kwargs['baseline_metric'] = args.baseline.strip()
+    if args.target is not None: kwargs['target_metric'] = args.target.strip()
+    if args.deadline is not None:
+        try:
+            datetime.strptime(args.deadline, "%Y-%m-%d")
+            kwargs['deadline'] = args.deadline
+        except ValueError:
+            print(_err("  [!!] Invalid deadline format. Use YYYY-MM-DD."))
+            return
+            
+    if not kwargs:
+        print(_err("  [!!] No fields provided to edit."))
+        return
+
+    try:
+        database.update_wig(args.id, **kwargs)
+        print(_ok(f"  [OK] WIG {args.id} updated."))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_wig_delete(args):
+    wigs = database.get_wigs_by_status('all')
+    wig = next((w for w in wigs if w['id'] == args.id), None)
+    if not wig:
+        print(_err(f"  [!!] WIG {args.id} not found."))
+        return
+
+    choice = _safe_input(f"Delete WIG '{wig['title']}' and all its leads/logs? [y/N]: ").strip().lower()
+    if choice in ('y', 'yes'):
+        try:
+            database.delete_wig(args.id)
+            print(_ok(f"  [OK] WIG {args.id} deleted."))
+        except ValueError as e:
+            print(_err(f"  [!!] {e}"))
+    else:
+        print("  [--] Cancelled.")
 
 
 def cmd_wig_list(args):
-    wigs = database.get_all_wigs_with_measures()
+    status_filter = 'all' if args.all else args.status
+    wigs = database.get_wigs_by_status(status_filter)
     if not wigs:
         print("  [--] No WIGs found.")
         return
 
     print(_line())
-    print(_center(" WILDLY IMPORTANT GOALS "))
+    print(_center(f" WILDLY IMPORTANT GOALS ({status_filter.upper()}) "))
     print(_line())
     for w in wigs:
         tag = w['status'].upper()
         print(f"\n  [{tag}]  ID:{w['id']}  {w['title']}")
         print(f"         {w['baseline_metric']}  -->  {w['target_metric']}  |  {w['deadline']}")
-        print(f"         Lead Measures: {len(w['lead_measures'])}")
+        print(f"         Lead Measures: {len(w.get('lead_measures', []))}")
     print(_line())
 
 
 def cmd_wig_status(args):
     try:
         database.update_wig_status(args.id, args.status)
-        print(f"  [OK] WIG {args.id} -> {args.status}")
+        print(_ok(f"  [OK] WIG {args.id} -> {args.status}"))
     except ValueError as e:
-        print(f"  [!!] {e}")
+        print(_err(f"  [!!] {e}"))
 
 
 def cmd_lead_add(args):
     try:
         lid = database.add_lead_measure(args.wig_id, args.desc, args.trigger)
-        print(f"  [OK] Lead Measure created. ID: {lid}")
+        print(_ok(f"  [OK] Lead Measure created. ID: {lid}"))
     except ValueError as e:
-        print(f"  [!!] {e}")
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_lead_edit(args):
+    kwargs = {}
+    if args.desc is not None: kwargs['description'] = args.desc.strip()
+    if args.trigger is not None: kwargs['if_then_trigger'] = args.trigger.strip()
+    
+    if not kwargs:
+        print(_err("  [!!] No fields provided to edit."))
+        return
+        
+    try:
+        database.update_lead_measure(args.id, **kwargs)
+        print(_ok(f"  [OK] Lead Measure {args.id} updated."))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_lead_delete(args):
+    choice = _safe_input(f"Delete Lead Measure {args.id} and all its logs? [y/N]: ").strip().lower()
+    if choice in ('y', 'yes'):
+        try:
+            database.delete_lead_measure(args.id)
+            print(_ok(f"  [OK] Lead Measure {args.id} deleted."))
+        except ValueError as e:
+            print(_err(f"  [!!] {e}"))
+    else:
+        print("  [--] Cancelled.")
 
 
 def cmd_lead_list(args):
-    wigs = database.get_all_wigs_with_measures()
+    wigs = database.get_all_wigs_with_measures() if args.all else database.get_wigs_by_status('active')
     if not wigs:
         print("  [--] No WIGs found.")
         return
 
     print(_line())
-    print(_center(" LEAD MEASURES "))
+    print(_center(f" LEAD MEASURES ({'ALL' if args.all else 'ACTIVE WIGS'}) "))
     print(_line())
     for w in wigs:
-        print(f"\n  {w['title']}  (ID:{w['id']})")
-        if not w['lead_measures']:
+        tag = w['status'].upper()
+        print(f"\n  [{tag}] {w['title']}  (ID:{w['id']})")
+        if not w.get('lead_measures'):
             print("    (none)")
-        for lm in w['lead_measures']:
+        for lm in w.get('lead_measures', []):
             print(f"    ID:{lm['id']}  {lm['description']}")
             print(f"    TRIGGER: {lm['if_then_trigger']}")
     print(_line())
@@ -416,78 +563,125 @@ def cmd_lead_list(args):
 # ──────────────────────────────────────────────────────────────────────
 
 def main():
-    parser = argparse.ArgumentParser(
-        prog="epoch",
-        description="Epoch: Local encrypted execution environment. "
-                    "Eliminates decision fatigue. Forces measurable progress."
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
+    try:
+        parser = argparse.ArgumentParser(
+            prog="epoch",
+            description="Epoch: Local encrypted execution environment. "
+                        "Eliminates decision fatigue. Forces measurable progress."
+        )
+        parser.add_argument('--version', '-V', action='version', version=f'epoch {VERSION}')
+        sub = parser.add_subparsers(dest="command", required=True)
 
-    # Core commands
-    sub.add_parser("init", help="Initialize execution state database")
-    sub.add_parser("init-sec", help="Activate Aegis Protocol (AES-256 + OS keychain)")
-    sub.add_parser("export-key", help="Export encryption key for cold storage backup")
+        # Core commands
+        sub.add_parser("init", help="Initialize execution state database")
+        sub.add_parser("init-sec", help="Activate Aegis Protocol (AES-256 + OS keychain)")
+        sub.add_parser("export-key", help="Export encryption key for cold storage backup")
+        
+        p_import_key = sub.add_parser("import-key", help="Import Aegis key from hex string")
+        p_import_key.add_argument("key_hex", help="Hex string of the key")
 
-    p_log = sub.add_parser("log", help="Log daily lead measure execution (<5s)")
-    p_log.add_argument("-d", "--date", help="Override date (YYYY-MM-DD)")
+        p_export = sub.add_parser("export", help="Export data")
+        p_export.add_argument("--format", choices=["json", "csv"], default="json")
 
-    p_board = sub.add_parser("board", help="Monochromatic scoreboard with Goal Shielding")
-    p_board.add_argument("-l", "--show-lagging", action="store_true", help="Override Goal Shielding")
+        p_log = sub.add_parser("log", help="Log daily lead measure execution (<5s)")
+        p_log.add_argument("-d", "--date", help="Override date (YYYY-MM-DD)")
 
-    sub.add_parser("review", help="Weekly cadence of accountability")
+        p_log_del = sub.add_parser("log-delete", help="Delete a log entry")
+        p_log_del.add_argument("--date", required=True, help="Date (YYYY-MM-DD)")
+        p_log_del.add_argument("--lead-id", type=int, required=True, help="Lead measure ID")
 
-    # WIG management
-    p_wig = sub.add_parser("wig", help="Manage Wildly Important Goals")
-    ws = p_wig.add_subparsers(dest="subcommand", required=True)
-    wa = ws.add_parser("add", help="Add a WIG (max 2 active)")
-    wa.add_argument("--title", required=True)
-    wa.add_argument("--baseline", required=True)
-    wa.add_argument("--target", required=True)
-    wa.add_argument("--deadline", required=True)
-    wa.add_argument("--status", choices=["active", "completed", "archived"], default="active")
-    ws.add_parser("list", help="List all WIGs")
-    wst = ws.add_parser("status", help="Update WIG status")
-    wst.add_argument("id", type=int)
-    wst.add_argument("status", choices=["active", "completed", "archived"])
+        p_board = sub.add_parser("board", help="Monochromatic scoreboard with Goal Shielding")
+        p_board.add_argument("-l", "--show-lagging", action="store_true", help="Override Goal Shielding")
 
-    # Lead Measure management
-    p_lead = sub.add_parser("lead", help="Manage Lead Measures")
-    ls = p_lead.add_subparsers(dest="subcommand", required=True)
-    la = ls.add_parser("add", help="Add a Lead Measure")
-    la.add_argument("--wig-id", type=int, required=True)
-    la.add_argument("--desc", required=True)
-    la.add_argument("--trigger", required=True, help="If/Then implementation intention")
-    ls.add_parser("list", help="List all Lead Measures")
+        sub.add_parser("review", help="Weekly cadence of accountability")
 
-    args = parser.parse_args()
+        # WIG management
+        p_wig = sub.add_parser("wig", help="Manage Wildly Important Goals")
+        ws = p_wig.add_subparsers(dest="subcommand", required=True)
+        
+        wa = ws.add_parser("add", help="Add a WIG (max 2 active)")
+        wa.add_argument("--title", required=True)
+        wa.add_argument("--baseline", required=True)
+        wa.add_argument("--target", required=True)
+        wa.add_argument("--deadline", required=True)
+        wa.add_argument("--status", choices=["active", "completed", "archived", "dropped"], default="active")
+        
+        we = ws.add_parser("edit", help="Edit a WIG")
+        we.add_argument("id", type=int)
+        we.add_argument("--title")
+        we.add_argument("--baseline")
+        we.add_argument("--target")
+        we.add_argument("--deadline")
+        
+        wd = ws.add_parser("delete", help="Delete a WIG")
+        wd.add_argument("id", type=int)
 
-    # ── Auth Gate ─────────────────────────────────────────────────────
-    if args.command == "init-sec":
-        cmd_init_sec(args)
-        return
+        wl = ws.add_parser("list", help="List all WIGs")
+        wl.add_argument("--status", choices=["active", "completed", "dropped", "archived", "all"], default="active")
+        wl.add_argument("-a", "--all", action="store_true", help="Show all WIGs (overrides status)")
 
-    authenticate()
+        wst = ws.add_parser("status", help="Update WIG status")
+        wst.add_argument("id", type=int)
+        wst.add_argument("status", choices=["active", "completed", "dropped", "archived"])
 
-    if not os.path.exists(DB_PATH):
-        database.init_db()
-        database.seed_data()
+        # Lead Measure management
+        p_lead = sub.add_parser("lead", help="Manage Lead Measures")
+        ls = p_lead.add_subparsers(dest="subcommand", required=True)
+        
+        la = ls.add_parser("add", help="Add a Lead Measure")
+        la.add_argument("--wig-id", type=int, required=True)
+        la.add_argument("--desc", required=True)
+        la.add_argument("--trigger", required=True, help="If/Then implementation intention")
+        
+        le = ls.add_parser("edit", help="Edit a Lead Measure")
+        le.add_argument("id", type=int)
+        le.add_argument("--desc")
+        le.add_argument("--trigger")
+        
+        ld = ls.add_parser("delete", help="Delete a Lead Measure")
+        ld.add_argument("id", type=int)
+        
+        ll = ls.add_parser("list", help="List all Lead Measures")
+        ll.add_argument("-a", "--all", action="store_true", help="Show all Lead Measures")
 
-    # ── Dispatch ──────────────────────────────────────────────────────
-    dispatch = {
-        "init": cmd_init,
-        "export-key": cmd_export_key,
-        "log": cmd_log,
-        "board": cmd_board,
-        "review": cmd_review,
-    }
+        args = parser.parse_args()
 
-    if args.command in dispatch:
-        dispatch[args.command](args)
-    elif args.command == "wig":
-        {"add": cmd_wig_add, "list": cmd_wig_list, "status": cmd_wig_status}[args.subcommand](args)
-    elif args.command == "lead":
-        {"add": cmd_lead_add, "list": cmd_lead_list}[args.subcommand](args)
+        # ── Auth Gate ─────────────────────────────────────────────────────
+        if args.command == "init-sec":
+            cmd_init_sec(args)
+            return
+        elif args.command == "import-key":
+            cmd_import_key(args)
+            return
 
+        authenticate()
+
+        if not os.path.exists(DB_PATH):
+            database.init_db()
+
+        # ── Dispatch ──────────────────────────────────────────────────────
+        dispatch = {
+            "init": cmd_init,
+            "export-key": cmd_export_key,
+            "export": cmd_export,
+            "log": cmd_log,
+            "log-delete": cmd_log_delete,
+            "board": cmd_board,
+            "review": cmd_review,
+        }
+
+        if args.command in dispatch:
+            dispatch[args.command](args)
+        elif args.command == "wig":
+            {"add": cmd_wig_add, "edit": cmd_wig_edit, "delete": cmd_wig_delete, 
+             "list": cmd_wig_list, "status": cmd_wig_status}[args.subcommand](args)
+        elif args.command == "lead":
+            {"add": cmd_lead_add, "edit": cmd_lead_edit, "delete": cmd_lead_delete, 
+             "list": cmd_lead_list}[args.subcommand](args)
+
+    except (KeyboardInterrupt, EOFError):
+        print("\n  [--] Interrupted.")
+        sys.exit(0)
 
 if __name__ == "__main__":
     main()

@@ -6,6 +6,7 @@ and the access-denied failsafe for the Epoch Execution Engine.
 
 import sys
 import secrets
+import string
 
 try:
     import keyring
@@ -19,6 +20,23 @@ import os
 def generate_key():
     """Generate a 256-bit (32-byte) cryptographic key as a 64-char hex string."""
     return secrets.token_hex(32)
+
+
+def validate_key_format(key_hex):
+    if not isinstance(key_hex, str):
+        raise ValueError("Key must be a string")
+    if len(key_hex) != 64:
+        raise ValueError("Key must be exactly 64 characters long")
+    if not all(c in string.hexdigits for c in key_hex):
+        raise ValueError("Key must contain only valid hex characters (0-9, a-f, A-F)")
+    return True
+
+
+def import_key(key_hex):
+    validate_key_format(key_hex)
+    store_key(key_hex)
+    write_aegis_marker()
+    return True
 
 
 def store_key(key):
