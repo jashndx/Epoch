@@ -67,6 +67,31 @@ def migrate_schema(conn):
         pass
 
     try:
+        conn.execute("ALTER TABLE lead_measures ADD COLUMN lead_type TEXT NOT NULL DEFAULT 'binary'")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
+
+    try:
+        conn.execute("ALTER TABLE lead_measures ADD COLUMN target_frequency INTEGER DEFAULT 7")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
+
+    try:
+        conn.execute("ALTER TABLE lead_measures ADD COLUMN target_value REAL DEFAULT 1.0")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
+
+    try:
+        conn.execute("ALTER TABLE lead_measures ADD COLUMN unit TEXT")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
+
+    try:
+        conn.execute("ALTER TABLE logs ADD COLUMN value REAL DEFAULT 1.0")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
+
+    try:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS commitments (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,7 +122,7 @@ def init_db():
             );
         """)
 
-        # Create Lead Measures table
+        # Create Lead Measures table (Flexible: binary, frequency, numeric)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS lead_measures (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -105,6 +130,10 @@ def init_db():
                 description TEXT NOT NULL,
                 if_then_trigger TEXT NOT NULL,
                 daily_binary_target INTEGER DEFAULT 1,
+                lead_type TEXT NOT NULL DEFAULT 'binary' CHECK(lead_type IN ('binary', 'frequency', 'numeric')),
+                target_frequency INTEGER DEFAULT 7,
+                target_value REAL DEFAULT 1.0,
+                unit TEXT,
                 created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
                 FOREIGN KEY(wig_id) REFERENCES wigs(id) ON DELETE CASCADE
             );
@@ -116,6 +145,7 @@ def init_db():
                 date TEXT NOT NULL,
                 lead_measure_id INTEGER NOT NULL,
                 binary_success INTEGER NOT NULL CHECK(binary_success IN (0, 1)),
+                value REAL DEFAULT 1.0,
                 PRIMARY KEY (date, lead_measure_id),
                 FOREIGN KEY(lead_measure_id) REFERENCES lead_measures(id) ON DELETE CASCADE
             );
@@ -241,8 +271,24 @@ def update_wig_status(wig_id, status):
         conn.commit()
 
 
-def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1):
-    """Add a lead measure to an existing WIG."""
+def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1,
+                     lead_type='binary', target_frequency=7, target_value=1.0, unit=None):
+    """Add a flexible lead measure (binary, frequency, or numeric) to an active WIG."""
+    if lead_type not in ('binary', 'frequency', 'numeric'):
+        raise ValueError("Invalid lead_type. Must be 'binary', 'frequency', or 'numeric'.")
+    if lead_type == 'frequency':
+        target_frequency = int(target_frequency)
+        if not (1 <= target_frequency <= 7):
+            raise ValueError("target_frequency must be between 1 and 7 days per week.")
+    elif lead_type == 'numeric':
+        target_value = float(target_value)
+        if target_value <= 0:
+            raise ValueError("target_value must be greater than 0.")
+        if not unit or not unit.strip():
+            unit = "units"
+        else:
+            unit = unit.strip()
+
     with get_db_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
         cursor = conn.cursor()
@@ -263,9 +309,9 @@ def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1
             raise ValueError(f"Maximum of {MAX_LEADS_PER_WIG} lead measures allowed per WIG.")
 
         cursor.execute("""
-            INSERT INTO lead_measures (wig_id, description, if_then_trigger, daily_binary_target)
-            VALUES (?, ?, ?, ?)
-        """, (wig_id, description, if_then_trigger, daily_binary_target))
+            INSERT INTO lead_measures (wig_id, description, if_then_trigger, daily_binary_target, lead_type, target_frequency, target_value, unit)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (wig_id, description, if_then_trigger, daily_binary_target, lead_type, target_frequency, target_value, unit))
         conn.commit()
         return cursor.lastrowid
 
@@ -343,6 +389,26 @@ def update_lead_measure(lead_id, **kwargs):
     if 'if_then_trigger' in kwargs:
         updates.append("if_then_trigger = ?")
         params.append(kwargs['if_then_trigger'])
+    if 'lead_type' in kwargs:
+        if kwargs['lead_type'] not in ('binary', 'frequency', 'numeric'):
+            raise ValueError("Invalid lead_type. Must be binary, frequency, or numeric.")
+        updates.append("lead_type = ?")
+        params.append(kwargs['lead_type'])
+    if 'target_frequency' in kwargs:
+        freq = int(kwargs['target_frequency'])
+        if not (1 <= freq <= 7):
+            raise ValueError("target_frequency must be between 1 and 7.")
+        updates.append("target_frequency = ?")
+        params.append(freq)
+    if 'target_value' in kwargs:
+        val = float(kwargs['target_value'])
+        if val <= 0:
+            raise ValueError("target_value must be > 0.")
+        updates.append("target_value = ?")
+        params.append(val)
+    if 'unit' in kwargs:
+        updates.append("unit = ?")
+        params.append(kwargs['unit'])
         
     if not updates:
         return True
@@ -426,8 +492,14 @@ def get_all_wigs_with_measures():
     return get_wigs_by_status('all')
 
 
-def log_lead_measure(date_str, lead_measure_id, binary_success):
+def log_lead_measure(date_str, lead_measure_id, binary_success, value=None):
     """Insert or replace execution log for a specific date and lead measure."""
+    if value is None:
+        value = float(binary_success)
+    else:
+        value = float(value)
+        binary_success = 1 if value > 0 else 0
+
     with get_db_connection() as conn:
         # Verify lead measure exists and is active
         cursor = conn.cursor()
@@ -440,9 +512,9 @@ def log_lead_measure(date_str, lead_measure_id, binary_success):
             raise ValueError(f"Active Lead Measure ID {lead_measure_id} not found.")
 
         conn.execute("""
-            INSERT OR REPLACE INTO logs (date, lead_measure_id, binary_success)
-            VALUES (?, ?, ?)
-        """, (date_str, lead_measure_id, binary_success))
+            INSERT OR REPLACE INTO logs (date, lead_measure_id, binary_success, value)
+            VALUES (?, ?, ?, ?)
+        """, (date_str, lead_measure_id, binary_success, value))
         conn.commit()
 
 
@@ -451,11 +523,13 @@ def get_log_for_date(date_str, lead_measure_id):
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT binary_success FROM logs
+            SELECT binary_success, value FROM logs
             WHERE date = ? AND lead_measure_id = ?
         """, (date_str, lead_measure_id))
         row = cursor.fetchone()
-        return row['binary_success'] if row else None
+        if not row:
+            return None
+        return dict(row)
 
 
 def get_lead_measure_history(lead_measure_id, dates_list):
@@ -465,11 +539,11 @@ def get_lead_measure_history(lead_measure_id, dates_list):
         history = []
         for date_str in dates_list:
             cursor.execute("""
-                SELECT binary_success FROM logs
+                SELECT binary_success, value FROM logs
                 WHERE date = ? AND lead_measure_id = ?
             """, (date_str, lead_measure_id))
             row = cursor.fetchone()
-            history.append(row['binary_success'] if row else None)
+            history.append(dict(row) if row else None)
         return history
 
 

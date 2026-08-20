@@ -206,6 +206,76 @@ def cmd_export(args):
         print(json.dumps(data, indent=2))
 
 
+def _calculate_lead_progress(lm, history, today_date_str):
+    """Calculate progress stats for binary, frequency, or numeric lead measures."""
+    ltype = lm.get('lead_type', 'binary') or 'binary'
+    unit = lm.get('unit', 'units') or 'units'
+    tfreq = lm.get('target_frequency', 7) or 7
+    tval = lm.get('target_value', 1.0) or 1.0
+
+    # Determine elapsed window size (max 7, or days since created)
+    window_days = 7
+    if 'created_at' in lm and lm['created_at']:
+        try:
+            c_date = datetime.strptime(lm['created_at'][:10], "%Y-%m-%d").date()
+            elapsed = (datetime.strptime(today_date_str, "%Y-%m-%d").date() - c_date).days + 1
+            window_days = min(7, max(1, elapsed))
+        except Exception:
+            window_days = 7
+
+    bar_chars = []
+    success_days = 0
+    total_numeric = 0.0
+
+    for item in history:
+        if item is None:
+            bar_chars.append(ASCII_BLOCK_EMPTY)
+        else:
+            bs = item.get('binary_success', 0)
+            val = float(item.get('value', 0.0) or 0.0)
+            if ltype == 'numeric':
+                total_numeric += val
+                if val > 0:
+                    bar_chars.append(ASCII_BLOCK_SUCCESS)
+                    success_days += 1
+                else:
+                    bar_chars.append(ASCII_BLOCK_FAILURE)
+            else:
+                if bs == 1:
+                    bar_chars.append(ASCII_BLOCK_SUCCESS)
+                    success_days += 1
+                else:
+                    bar_chars.append(ASCII_BLOCK_FAILURE)
+
+    bar = "".join(bar_chars)
+    today_item = history[-1]
+
+    if ltype == 'numeric':
+        rate = min(100.0, (total_numeric / tval * 100.0)) if tval > 0 else 0.0
+        today_val = today_item['value'] if today_item else None
+        today_tag = f"+{today_val:.1f} {unit}" if today_val is not None else "----"
+        stat_label = f"{total_numeric:.1f}/{tval:.1f} {unit}"
+    elif ltype == 'frequency':
+        target_effective = min(tfreq, window_days)
+        rate = min(100.0, (success_days / target_effective * 100.0)) if target_effective > 0 else 0.0
+        today_val = today_item['binary_success'] if today_item else None
+        today_tag = "DONE" if today_val == 1 else ("MISS" if today_val == 0 else "----")
+        stat_label = f"{success_days}/{target_effective} target days"
+    else:  # binary
+        rate = (success_days / window_days * 100.0) if window_days > 0 else 0.0
+        today_val = today_item['binary_success'] if today_item else None
+        today_tag = "DONE" if today_val == 1 else ("MISS" if today_val == 0 else "----")
+        stat_label = f"{success_days}/{window_days} days"
+
+    return {
+        'rate': rate,
+        'bar': bar,
+        'today_tag': today_tag,
+        'stat_label': stat_label,
+        'ltype': ltype
+    }
+
+
 def cmd_log(args):
     """Log daily lead measure completion. Target: <5 seconds."""
     if args.date:
@@ -239,32 +309,61 @@ def cmd_log(args):
     print(_line("-"))
 
     for idx, (w, lm) in enumerate(active_measures, 1):
-        print(f"\n  [{idx}/{total}] {w['title']}")
+        ltype = lm.get('lead_type', 'binary') or 'binary'
+        unit = lm.get('unit', 'units') or 'units'
+        tfreq = lm.get('target_frequency', 7) or 7
+        tval = lm.get('target_value', 1.0) or 1.0
+
+        type_desc = "DAILY"
+        if ltype == 'frequency':
+            type_desc = f"FREQ ({tfreq}x/wk)"
+        elif ltype == 'numeric':
+            type_desc = f"NUMERIC ({tval:.1f} {unit}/wk)"
+
+        print(f"\n  [{idx}/{total}] {w['title']}  [{type_desc}]")
         print(f"  TRIGGER: {lm['if_then_trigger']}")
 
         existing = database.get_log_for_date(log_date, lm['id'])
         hint = ""
         if existing is not None:
-            hint = f" (logged: {'Y' if existing == 1 else 'N'})"
-            choice = _safe_input(_warn(f"  Already logged for this date. Overwrite? [y/N]: ")).strip().lower()
+            if ltype == 'numeric':
+                hint = f" (logged: {existing['value']} {unit})"
+            else:
+                hint = f" (logged: {'Y' if existing['binary_success'] == 1 else 'N'})"
+            choice = _safe_input(_warn(f"  Already logged for this date{hint}. Overwrite? [y/N]: ")).strip().lower()
             if choice not in ('y', 'yes'):
                 continue
 
-        invalid_attempts = 0
-        while True:
-            choice = _safe_input(f"  Completed?{hint} [Y/n]: ").strip().lower()
-            if choice in ('', 'y', 'yes'):
-                success = 1
-                break
-            elif choice in ('n', 'no'):
-                success = 0
-                break
-            else:
-                invalid_attempts += 1
-                if invalid_attempts >= 3:
-                    print(_dim("  Hint: Use 'y' for yes, 'n' for no, or press Enter for yes."))
-
-        database.log_lead_measure(log_date, lm['id'], success)
+        if ltype == 'numeric':
+            while True:
+                raw = _safe_input(f"  Amount completed today ({unit})? [0]: ").strip()
+                if not raw:
+                    logged_val = 0.0
+                    break
+                try:
+                    logged_val = float(raw)
+                    if logged_val < 0:
+                        print(_err("  [!!] Value cannot be negative."))
+                        continue
+                    break
+                except ValueError:
+                    print(_err("  [!!] Please enter a valid number."))
+            database.log_lead_measure(log_date, lm['id'], binary_success=1 if logged_val > 0 else 0, value=logged_val)
+        else:
+            invalid_attempts = 0
+            while True:
+                choice = _safe_input(f"  Completed? [Y/n]: ").strip().lower()
+                if choice in ('', 'y', 'yes'):
+                    success = 1
+                    break
+                elif choice in ('n', 'no'):
+                    success = 0
+                    break
+                else:
+                    invalid_attempts += 1
+                    if invalid_attempts >= 3:
+                        print(_dim("  Hint: Use 'y' for yes, 'n' for no, or press Enter for yes."))
+            database.log_lead_measure(log_date, lm['id'], success, value=float(success))
 
     print(_line("-"))
     print(_ok(f"  [LOGGED] {total}/{total} measures recorded."))
@@ -309,7 +408,7 @@ def cmd_board(args):
             s = database.get_log_for_date(today_str, lm['id'])
             if s is None:
                 pending_today += 1
-            elif s == 1:
+            elif s.get('binary_success') == 1:
                 completed_today += 1
             else:
                 failed_today += 1
@@ -329,9 +428,8 @@ def cmd_board(args):
     print(f"  STATUS: {status}")
     print(_line("-"))
 
-    # Overall weekly stats
-    total_success_week = 0
-    total_logged_week = 0
+    # Overall weekly rates
+    all_lead_rates = []
 
     for w in wigs:
         print(f"\n  {w['title']}")
@@ -345,41 +443,13 @@ def cmd_board(args):
             print(f"\n  TRIGGER: {lm['if_then_trigger']}")
 
             history = database.get_lead_measure_history(lm['id'], dates_list)
+            prog = _calculate_lead_progress(lm, history, today_str)
+            all_lead_rates.append(prog['rate'])
 
-            # Determine window size (max 7 days, or elapsed days if recently created)
-            window_days = 7
-            if 'created_at' in lm and lm['created_at']:
-                try:
-                    c_date = datetime.strptime(lm['created_at'][:10], "%Y-%m-%d").date()
-                    elapsed = (today.date() - c_date).days + 1
-                    window_days = min(7, max(1, elapsed))
-                except Exception:
-                    window_days = 7
-
-            bar_chars = []
-            s_count = 0
-            for val in history:
-                if val == 1:
-                    bar_chars.append(ASCII_BLOCK_SUCCESS)
-                    s_count += 1
-                elif val == 0:
-                    bar_chars.append(ASCII_BLOCK_FAILURE)
-                else:
-                    bar_chars.append(ASCII_BLOCK_EMPTY)
-
-            total_success_week += s_count
-            total_logged_week += window_days
-
-            bar = "".join(bar_chars)
-            rate = (s_count / window_days * 100) if window_days > 0 else 0.0
-
-            today_val = history[-1]
-            today_tag = "DONE" if today_val == 1 else ("MISS" if today_val == 0 else "----")
-
-            print(f"  [{bar}]  {rate:5.1f}%  ({s_count}/{window_days})  today: {today_tag}")
+            print(f"  [{prog['bar']}]  {prog['rate']:5.1f}%  ({prog['stat_label']})  today: {prog['today_tag']}")
 
     # Weekly aggregate
-    overall_rate = (total_success_week / total_logged_week * 100) if total_logged_week > 0 else 0.0
+    overall_rate = (sum(all_lead_rates) / len(all_lead_rates)) if all_lead_rates else 0.0
     print()
     print(_line("-"))
     print(f"  WEEKLY WIN-RATE: {overall_rate:.1f}%")
@@ -442,31 +512,17 @@ def cmd_review(args):
     print(_center(" STEP 2: SCOREBOARD & FRICTION ANALYSIS "))
     print(_line("-"))
 
-    total_completions = 0
-    total_logged = 0
+    all_lead_rates = []
 
     for w in wigs:
         print(f"\n  {w['title']}")
         for lm in w['lead_measures']:
             history = database.get_lead_measure_history(lm['id'], dates_list)
+            prog = _calculate_lead_progress(lm, history, _today_str())
+            all_lead_rates.append(prog['rate'])
+            print(f"    {lm['description']}: {prog['rate']:.1f}% ({prog['stat_label']})")
 
-            # Determine window size (max 7 days, or elapsed days if recently created)
-            window_days = 7
-            if 'created_at' in lm and lm['created_at']:
-                try:
-                    c_date = datetime.strptime(lm['created_at'][:10], "%Y-%m-%d").date()
-                    elapsed = (today.date() - c_date).days + 1
-                    window_days = min(7, max(1, elapsed))
-                except Exception:
-                    window_days = 7
-
-            s = sum(1 for v in history if v == 1)
-            total_completions += s
-            total_logged += window_days
-            rate = (s / window_days * 100) if window_days > 0 else 0.0
-            print(f"    {lm['description']}: {rate:.1f}% ({s}/{window_days})")
-
-    overall = (total_completions / total_logged * 100) if total_logged > 0 else 0.0
+    overall = (sum(all_lead_rates) / len(all_lead_rates)) if all_lead_rates else 0.0
     print()
     print(_line("-"))
     print(f"  OVERALL WIN-RATE: {overall:.1f}%")
@@ -627,8 +683,21 @@ def cmd_wig_status(args):
 
 def cmd_lead_add(args):
     try:
-        lid = database.add_lead_measure(args.wig_id, args.desc, args.trigger)
-        print(_ok(f"  [OK] Lead Measure created. ID: {lid}"))
+        lid = database.add_lead_measure(
+            wig_id=args.wig_id,
+            description=args.desc,
+            if_then_trigger=args.trigger,
+            lead_type=args.type,
+            target_frequency=args.frequency,
+            target_value=args.target_val,
+            unit=args.unit
+        )
+        type_tag = args.type.upper()
+        if args.type == 'frequency':
+            type_tag += f" ({args.frequency}x/wk)"
+        elif args.type == 'numeric':
+            type_tag += f" ({args.target_val} {args.unit}/wk)"
+        print(_ok(f"  [OK] Lead Measure created [{type_tag}]. ID: {lid}"))
     except ValueError as e:
         print(_err(f"  [!!] {e}"))
 
@@ -637,6 +706,10 @@ def cmd_lead_edit(args):
     kwargs = {}
     if args.desc is not None: kwargs['description'] = args.desc.strip()
     if args.trigger is not None: kwargs['if_then_trigger'] = args.trigger.strip()
+    if args.type is not None: kwargs['lead_type'] = args.type
+    if args.frequency is not None: kwargs['target_frequency'] = args.frequency
+    if args.target_val is not None: kwargs['target_value'] = args.target_val
+    if args.unit is not None: kwargs['unit'] = args.unit.strip()
     
     if not kwargs:
         print(_err("  [!!] No fields provided to edit."))
@@ -676,7 +749,14 @@ def cmd_lead_list(args):
         if not w.get('lead_measures'):
             print("    (none)")
         for lm in w.get('lead_measures', []):
-            print(f"    ID:{lm['id']}  {lm['description']}")
+            ltype = lm.get('lead_type', 'binary') or 'binary'
+            type_str = ltype.upper()
+            if ltype == 'frequency':
+                type_str += f" ({lm.get('target_frequency', 7)}x/wk)"
+            elif ltype == 'numeric':
+                type_str += f" ({lm.get('target_value', 1.0)} {lm.get('unit', 'units')}/wk)"
+
+            print(f"    ID:{lm['id']} [{type_str}] {lm['description']}")
             print(f"    TRIGGER: {lm['if_then_trigger']}")
     print(_line())
 
@@ -815,11 +895,19 @@ def main():
         la.add_argument("--wig-id", type=int, required=True)
         la.add_argument("--desc", required=True)
         la.add_argument("--trigger", required=True, help="If/Then implementation intention")
+        la.add_argument("--type", choices=["binary", "frequency", "numeric"], default="binary", help="Measure type (default: binary)")
+        la.add_argument("--frequency", type=int, default=7, help="Target days/week for frequency type (1-7)")
+        la.add_argument("--target-val", type=float, default=1.0, help="Weekly target amount for numeric type")
+        la.add_argument("--unit", default="units", help="Unit of measurement for numeric type (e.g. hrs, problems)")
         
         le = ls.add_parser("edit", help="Edit a Lead Measure")
         le.add_argument("id", type=int)
         le.add_argument("--desc")
         le.add_argument("--trigger")
+        le.add_argument("--type", choices=["binary", "frequency", "numeric"])
+        le.add_argument("--frequency", type=int)
+        le.add_argument("--target-val", type=float)
+        le.add_argument("--unit")
         
         ld = ls.add_parser("delete", help="Delete a Lead Measure")
         ld.add_argument("id", type=int)

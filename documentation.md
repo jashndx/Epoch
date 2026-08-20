@@ -130,30 +130,57 @@ Lead measures bridge intention and action. They must be formatted as conditional
 - Can only be added to **active** WIGs (not completed/dropped/archived)
 - Maximum **10 lead measures per WIG**
 
+Epoch supports **3 flexible Lead Measure types**:
+1. **`binary` (Daily Habit Trigger - Default)**: Standard daily binary execution (7 days/week).
+2. **`frequency` (X days per week)**: For habits performed e.g. 3 or 4 days a week. You achieve 100% win-rate when you hit your weekly target days without being penalized for resting on other days.
+3. **`numeric` (Quantitative Target per week)**: For cumulative numerical targets (e.g. 15 problems/wk, 10 hours/wk).
+
 ### `epoch lead add`
 
-Binds a new daily action trigger to an existing active WIG.
+Binds a new action trigger to an existing active WIG.
 
 **Arguments:**
-| Flag | Required | Description |
-|------|----------|-------------|
-| `--wig-id` | Yes | ID of the active WIG |
-| `--desc` | Yes | Short label for the terminal UI |
-| `--trigger` | Yes | The If/Then conditional logic |
+| Flag | Required | Default | Description |
+|------|----------|---------|-------------|
+| `--wig-id` | Yes | - | ID of the active WIG |
+| `--desc` | Yes | - | Short label for the terminal UI |
+| `--trigger` | Yes | - | The If/Then conditional logic |
+| `--type` | No | `binary` | One of `binary`, `frequency`, `numeric` |
+| `--frequency` | No | `7` | Target days/week for frequency type (1–7) |
+| `--target-val` | No | `1.0` | Target amount/week for numeric type |
+| `--unit` | No | `units` | Unit label for numeric type (e.g. `problems`, `hrs`, `pages`) |
 
-**Example:**
+**Examples:**
 ```bash
+# 1. Daily Binary Trigger
 epoch lead add \
   --wig-id 1 \
   --desc "Model Optimization" \
-  --trigger "If I complete my daily standup, then I will immediately spend 30 minutes tuning models."
+  --trigger "If I complete my daily standup, then I will spend 30 mins tuning models."
+
+# 2. Frequency Trigger (4 days a week)
+epoch lead add \
+  --wig-id 1 \
+  --desc "Gym Strength Training" \
+  --trigger "If 6 PM on workout days, then go to gym" \
+  --type frequency \
+  --frequency 4
+
+# 3. Numeric Cumulative Trigger (15 problems a week)
+epoch lead add \
+  --wig-id 2 \
+  --desc "LeetCode Practice" \
+  --trigger "If evening 8 PM, then solve problems" \
+  --type numeric \
+  --target-val 15 \
+  --unit "problems"
 ```
 
 ---
 
 ### `epoch lead list`
 
-Lists your triggers. **Defaults to active WIGs only.**
+Lists your triggers with their types, weekly targets, and linked WIGs. **Defaults to active WIGs only.**
 
 **Options:**
 | Flag | Description |
@@ -173,7 +200,7 @@ epoch lead list --all
 
 ### `epoch lead edit`
 
-Update a lead measure's description or trigger.
+Update a lead measure's description, trigger, type, frequency, target value, or unit.
 
 **Arguments:**
 | Flag | Required | Description |
@@ -181,10 +208,14 @@ Update a lead measure's description or trigger.
 | `<id>` | Yes | Lead measure ID (positional) |
 | `--desc` | No | New description |
 | `--trigger` | No | New If/Then trigger |
+| `--type` | No | New measure type (`binary`, `frequency`, `numeric`) |
+| `--frequency` | No | New target days/week |
+| `--target-val` | No | New weekly target amount |
+| `--unit` | No | New measurement unit |
 
 **Example:**
 ```bash
-epoch lead edit 3 --trigger "If I sit down at my desk after lunch, then I will immediately code for 45 minutes."
+epoch lead edit 3 --target-val 20 --desc "Advanced LeetCode Problems"
 ```
 
 ---

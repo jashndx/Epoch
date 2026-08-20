@@ -119,13 +119,13 @@ epoch review
 | `epoch wig status <id> <active\|completed\|dropped\|archived>` | Update goal status |
 | `epoch wig delete <id>` | Delete a goal (with confirmation) |
 
-### Lead Measures (Daily Triggers)
+### Lead Measures (Daily, Frequency & Numeric Triggers)
 
 | Command | Description |
 |---------|-------------|
-| `epoch lead add --wig-id <id> --desc "X" --trigger "If..then.."` | Add a trigger (max 10 per goal) |
-| `epoch lead list [-a]` | List triggers (default: active goals only) |
-| `epoch lead edit <id> [--desc] [--trigger]` | Edit a trigger |
+| `epoch lead add --wig-id <id> --desc "X" --trigger "If..then.." [--type binary\|frequency\|numeric] [--frequency <1-7>] [--target-val <val>] [--unit <unit>]` | Add a trigger (daily, frequency-based, or numeric) |
+| `epoch lead list [-a]` | List triggers with types and targets (default: active goals only) |
+| `epoch lead edit <id> [--desc] [--trigger] [--type] [--frequency] [--target-val] [--unit]` | Edit a trigger |
 | `epoch lead delete <id>` | Delete a trigger (with confirmation) |
 
 ### Weekly Commitments (Discipline 4: WIG Session)
