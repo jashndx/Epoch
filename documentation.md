@@ -9,9 +9,10 @@ Complete guide to every command in the Epoch execution engine. Read the [README]
 1. [Goal Management (WIGs)](#1-goal-management-wigs)
 2. [Action Triggers (Lead Measures)](#2-action-triggers-lead-measures)
 3. [Daily Execution & Tracking](#3-daily-execution--tracking)
-4. [Weekly Calibration](#4-weekly-calibration)
-5. [Data Export & Cleanup](#5-data-export--cleanup)
-6. [Security & Infrastructure (Aegis Protocol)](#6-security--infrastructure-aegis-protocol)
+4. [Weekly Commitments & The WIG Session](#4-weekly-commitments--the-wig-session)
+5. [Weekly Calibration (The 4DX WIG Session)](#5-weekly-calibration-the-4dx-wig-session)
+6. [Data Export & Cleanup](#6-data-export--cleanup)
+7. [Security & Infrastructure (Aegis Protocol)](#7-security--infrastructure-aegis-protocol)
 
 ---
 
@@ -264,20 +265,96 @@ Renders your monochromatic weekly scoreboard with ASCII progress bars.
 
 ---
 
-## 4. Weekly Calibration
+## 4. Weekly Commitments & The WIG Session
 
-### `epoch review`
+In 4DX, **Lead Measures** are your daily repetitive habits, while **Weekly Commitments** are 1–3 specific, high-leverage actions you take each week to clear roadblocks or move your WIG forward.
 
-Calculates your absolute win-rate for the past 7 days, then requires you to answer:
+### `epoch commit add`
 
-1. *What broke the system this week?*
-2. *What is the specific adjustment for next week?*
+Creates a new weekly commitment.
 
-Your answers and win-rate are permanently appended to `~/.epoch/accountability_ledger.md`. This file is append-only by design — no editing history.
+**Arguments:**
+| Argument / Flag | Required | Description |
+|-----------------|----------|-------------|
+| `<title>` | Yes | Description of the action (positional) |
+| `--wig-id` | No | Optional WIG ID to link this commitment to |
+
+**Example:**
+```bash
+epoch commit add "Deploy staging Docker container" --wig-id 1
+```
 
 ---
 
-## 5. Data Export & Cleanup
+### `epoch commit list`
+
+Lists your commitments. **Defaults to pending commitments only.**
+
+**Options:**
+| Flag | Description |
+|------|-------------|
+| `--status pending\|completed\|dropped\|all` | Filter by status (default: `pending`) |
+| `-a` / `--all` | Shortcut for `--status all` |
+| `--wig-id <id>` | Filter by linked WIG ID |
+
+**Example:**
+```bash
+# List active pending commitments
+epoch commit list
+
+# List all past and present commitments
+epoch commit list --all
+```
+
+---
+
+### `epoch commit done`
+
+Marks a commitment as completed.
+
+```bash
+epoch commit done 1
+```
+
+---
+
+### `epoch commit drop`
+
+Marks a commitment as dropped (e.g. no longer relevant).
+
+```bash
+epoch commit drop 2
+```
+
+---
+
+### `epoch commit delete`
+
+Permanently deletes a commitment. **Requires confirmation.**
+
+```bash
+epoch commit delete 2
+```
+
+---
+
+## 5. Weekly Calibration (The 4DX WIG Session)
+
+### `epoch review`
+
+Runs your full 3-step 4DX Weekly WIG Session:
+
+1. **Step 1 (Accountability)**: Loops through all pending commitments from the previous week and prompts you to mark them as completed, kept pending, or dropped.
+2. **Step 2 (Scoreboard & Friction)**: Calculates your rolling 7-day win-rate across all active Lead Measures and prompts for retrospective reflection:
+   - *What broke the system this week?*
+   - *What is the specific adjustment for next week?*
+3. **Step 3 (Next Week's Commitments)**: Prompts you to set 1–3 high-impact commitments for the upcoming week and automatically saves them.
+
+Your retrospective answers, win-rate, and new commitments are permanently appended to `~/.epoch/accountability_ledger.md`.
+
+---
+
+## 6. Data Export & Cleanup
 
 ### `epoch export`
 

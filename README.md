@@ -128,6 +128,16 @@ epoch review
 | `epoch lead edit <id> [--desc] [--trigger]` | Edit a trigger |
 | `epoch lead delete <id>` | Delete a trigger (with confirmation) |
 
+### Weekly Commitments (Discipline 4: WIG Session)
+
+| Command | Description |
+|---------|-------------|
+| `epoch commit add "<title>" [--wig-id <id>]` | Add a high-leverage weekly commitment |
+| `epoch commit list [--status pending\|completed\|dropped\|all] [-a]` | List commitments (default: pending only) |
+| `epoch commit done <id>` | Mark commitment as completed |
+| `epoch commit drop <id>` | Mark commitment as dropped |
+| `epoch commit delete <id>` | Delete a commitment (with confirmation) |
+
 ### Security (Aegis Protocol)
 
 | Command | Description |
@@ -140,7 +150,7 @@ epoch review
 
 | Command | Description |
 |---------|-------------|
-| `epoch export [--format json]` | Export all data as JSON |
+| `epoch export [--format json]` | Export all data (WIGs, Leads, Logs, Commitments) as JSON |
 | `epoch log-delete --date DD-MM-YYYY --lead-id <id>` | Delete a log entry |
 | `epoch --version` | Show version |
 

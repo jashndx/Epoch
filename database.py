@@ -66,6 +66,21 @@ def migrate_schema(conn):
     except (_plain_sqlite3.OperationalError, Exception):
         pass
 
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS commitments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                wig_id INTEGER,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending', 'completed', 'dropped')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                completed_at TEXT,
+                FOREIGN KEY(wig_id) REFERENCES wigs(id) ON DELETE SET NULL
+            );
+        """)
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
+
 def init_db():
     """Initialize the SQLite/SQLCipher database schema if tables do not exist."""
     with get_db_connection() as conn:
@@ -103,6 +118,19 @@ def init_db():
                 binary_success INTEGER NOT NULL CHECK(binary_success IN (0, 1)),
                 PRIMARY KEY (date, lead_measure_id),
                 FOREIGN KEY(lead_measure_id) REFERENCES lead_measures(id) ON DELETE CASCADE
+            );
+        """)
+
+        # Create Commitments table (Discipline 4: Cadence of Accountability)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS commitments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                wig_id INTEGER,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending', 'completed', 'dropped')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                completed_at TEXT,
+                FOREIGN KEY(wig_id) REFERENCES wigs(id) ON DELETE SET NULL
             );
         """)
         migrate_schema(conn)
@@ -443,3 +471,101 @@ def get_lead_measure_history(lead_measure_id, dates_list):
             row = cursor.fetchone()
             history.append(row['binary_success'] if row else None)
         return history
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Commitments (Discipline 4: Cadence of Accountability)
+# ──────────────────────────────────────────────────────────────────────
+
+def add_commitment(title, wig_id=None):
+    """Add a weekly high-leverage commitment."""
+    if not title or not title.strip():
+        raise ValueError("Commitment title cannot be empty.")
+
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        if wig_id is not None:
+            cursor.execute("SELECT id FROM wigs WHERE id = ?", (wig_id,))
+            if not cursor.fetchone():
+                conn.rollback()
+                raise ValueError(f"WIG ID {wig_id} does not exist.")
+
+        cursor.execute("""
+            INSERT INTO commitments (wig_id, title, status)
+            VALUES (?, ?, 'pending')
+        """, (wig_id, title.strip()))
+        conn.commit()
+        return cursor.lastrowid
+
+
+def get_commitments_by_status(status_filter='pending', wig_id=None):
+    """Retrieve commitments optionally filtered by status and wig_id."""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        query = """
+            SELECT c.*, w.title as wig_title 
+            FROM commitments c
+            LEFT JOIN wigs w ON c.wig_id = w.id
+        """
+        clauses = []
+        params = []
+
+        if status_filter and status_filter != 'all':
+            clauses.append("c.status = ?")
+            params.append(status_filter)
+
+        if wig_id is not None:
+            clauses.append("c.wig_id = ?")
+            params.append(wig_id)
+
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+
+        query += " ORDER BY c.id DESC"
+        cursor.execute(query, tuple(params))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+def get_all_commitments():
+    """Retrieve all commitments."""
+    return get_commitments_by_status('all')
+
+
+def update_commitment_status(commitment_id, status):
+    """Update a commitment's status (pending, completed, dropped)."""
+    valid_statuses = {'pending', 'completed', 'dropped'}
+    if status not in valid_statuses:
+        raise ValueError(f"Invalid status '{status}'. Must be one of: {', '.join(valid_statuses)}")
+
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        completed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S") if status == 'completed' else None
+
+        cursor.execute("""
+            UPDATE commitments 
+            SET status = ?, completed_at = ?
+            WHERE id = ?
+        """, (status, completed_at, commitment_id))
+
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"Commitment ID {commitment_id} does not exist.")
+
+        conn.commit()
+        return True
+
+
+def delete_commitment(commitment_id):
+    """Delete a commitment by ID."""
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM commitments WHERE id = ?", (commitment_id,))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"Commitment ID {commitment_id} does not exist.")
+        conn.commit()
+        return True
+

@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 # Create a hidden .epoch directory in the user's home folder for state storage
 HOME_DIR = Path.home()

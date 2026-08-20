@@ -195,13 +195,14 @@ def cmd_import_key(args):
 
 def cmd_export(args):
     wigs = database.get_all_wigs_with_measures()
+    commitments = database.get_all_commitments()
     if args.format == 'json':
-        data = {'wigs': wigs}
+        data = {'wigs': wigs, 'commitments': commitments}
         print(json.dumps(data, indent=2))
     elif args.format == 'csv':
         print(_err("  [!!] CSV export not implemented yet. Use JSON."))
     else:
-        data = {'wigs': wigs}
+        data = {'wigs': wigs, 'commitments': commitments}
         print(json.dumps(data, indent=2))
 
 
@@ -383,11 +384,21 @@ def cmd_board(args):
     print(_line("-"))
     print(f"  WEEKLY WIN-RATE: {overall_rate:.1f}%")
     print(_line())
+
+    # Active Commitments (Discipline 4)
+    active_commits = database.get_commitments_by_status('pending')
+    if active_commits:
+        print(_center(" ACTIVE WEEKLY COMMITMENTS "))
+        print(_line("-"))
+        for c in active_commits:
+            wig_tag = f" [WIG:{c['wig_id']} {c['wig_title']}]" if c.get('wig_title') else ""
+            print(f"  [ ] ID:{c['id']} {c['title']}{wig_tag}")
+        print(_line())
     print()
 
 
 def cmd_review(args):
-    """Cadence of Accountability. Weekly forced retrospective."""
+    """Cadence of Accountability. Weekly 4DX WIG Session."""
     today = _now()
     dates_list = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
 
@@ -396,9 +407,40 @@ def cmd_review(args):
         print("  [--] No active WIGs to review.")
         return
 
+    print()
     print(_line())
-    print(_center(" CADENCE OF ACCOUNTABILITY "))
+    print(_center(" CADENCE OF ACCOUNTABILITY: 4DX WIG SESSION "))
     print(_line())
+
+    # ── STEP 1: Account for Previous Commitments ──────────────────────
+    pending_commits = database.get_commitments_by_status('pending')
+    if pending_commits:
+        print()
+        print(_line("-"))
+        print(_center(" STEP 1: CLEAR PREVIOUS COMMITMENTS "))
+        print(_line("-"))
+        for c in pending_commits:
+            wig_tag = f" [WIG:{c['wig_id']} {c['wig_title']}]" if c.get('wig_title') else ""
+            print(f"\n  Commitment: {c['title']}{wig_tag}")
+            while True:
+                status_choice = _safe_input("  Completed? [Y/n/drop/keep]: ").strip().lower()
+                if status_choice in ('', 'y', 'yes'):
+                    database.update_commitment_status(c['id'], 'completed')
+                    print(_ok("    [COMPLETED]"))
+                    break
+                elif status_choice in ('n', 'no', 'keep', 'k'):
+                    print(_dim("    [KEPT PENDING]"))
+                    break
+                elif status_choice in ('d', 'drop', 'dropped'):
+                    database.update_commitment_status(c['id'], 'dropped')
+                    print(_warn("    [DROPPED]"))
+                    break
+
+    # ── STEP 2: Scoreboard & Retrospective ───────────────────────────
+    print()
+    print(_line("-"))
+    print(_center(" STEP 2: SCOREBOARD & FRICTION ANALYSIS "))
+    print(_line("-"))
 
     total_completions = 0
     total_logged = 0
@@ -439,6 +481,35 @@ def cmd_review(args):
     if not commit:
         commit = "Continue existing protocol."
 
+    # ── STEP 3: High-Leverage Commitments for Next Week ───────────────
+    print()
+    print(_line("-"))
+    print(_center(" STEP 3: ESTABLISH NEXT WEEK'S COMMITMENTS "))
+    print(_line("-"))
+    print("  What are the 1-3 specific actions you will complete next week to move the WIG?")
+    
+    new_commitments = []
+    for i in range(1, 4):
+        new_c = _safe_input(f"\n  Commitment #{i} (or Enter to skip): ").strip()
+        if not new_c:
+            break
+        
+        wid = None
+        if len(wigs) == 1:
+            wid = wigs[0]['id']
+        elif len(wigs) > 1:
+            print("    Link to which WIG? (Enter 0 for General, or WIG ID)")
+            for w in wigs:
+                print(f"      [{w['id']}] {w['title']}")
+            w_choice = _safe_input("    WIG ID: ").strip()
+            if w_choice.isdigit() and int(w_choice) in [w['id'] for w in wigs]:
+                wid = int(w_choice)
+
+        cid = database.add_commitment(new_c, wid)
+        new_commitments.append(new_c)
+        print(_ok(f"    [OK] Commitment #{i} saved. (ID: {cid})"))
+
+    # ── Log to Accountability Ledger ──────────────────────────────────
     file_exists = os.path.exists(LEDGER_PATH)
     with open(LEDGER_PATH, "a", encoding="utf-8") as f:
         if not file_exists:
@@ -447,11 +518,17 @@ def cmd_review(args):
         f.write(f"## {today.strftime('%d-%m-%Y %H:%M')}\n")
         f.write(f"- **Win-Rate**: {overall:.1f}% ({total_completions}/{total_logged})\n")
         f.write(f"- **What broke the system?**: {retro}\n")
-        f.write(f"- **Adjustment**: {commit}\n\n---\n\n")
+        f.write(f"- **Adjustment**: {commit}\n")
+        if new_commitments:
+            f.write("- **New Commitments**:\n")
+            for nc in new_commitments:
+                f.write(f"  - {nc}\n")
+        f.write("\n---\n\n")
 
     print()
-    print(_ok(f"  [LOGGED] Retrospective appended to accountability_ledger.md"))
+    print(_ok(f"  [LOGGED] WIG Session completed and saved to accountability_ledger.md"))
     print(_line())
+    print()
 
 
 def cmd_wig_add(args):
@@ -605,6 +682,66 @@ def cmd_lead_list(args):
 
 
 # ──────────────────────────────────────────────────────────────────────
+# Commitment Commands (Discipline 4: Cadence of Accountability)
+# ──────────────────────────────────────────────────────────────────────
+
+def cmd_commit_add(args):
+    try:
+        cid = database.add_commitment(args.title, args.wig_id)
+        print(_ok(f"  [OK] Weekly commitment created. ID: {cid}"))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_commit_list(args):
+    status_filter = 'all' if args.all else args.status
+    commits = database.get_commitments_by_status(status_filter, args.wig_id)
+    if not commits:
+        print(f"  [--] No commitments found ({status_filter.upper()}).")
+        return
+
+    print(_line())
+    print(_center(f" WEEKLY COMMITMENTS ({status_filter.upper()}) "))
+    print(_line())
+    for c in commits:
+        tag = c['status'].upper()
+        wig_tag = f" [WIG:{c['wig_id']} {c['wig_title']}]" if c.get('wig_title') else ""
+        print(f"\n  [{tag}] ID:{c['id']} {c['title']}{wig_tag}")
+        print(f"         Created: {_to_display_date(c['created_at'][:10])}")
+        if c.get('completed_at'):
+            print(f"         Completed: {_to_display_date(c['completed_at'][:10])}")
+    print(_line())
+
+
+def cmd_commit_done(args):
+    try:
+        database.update_commitment_status(args.id, 'completed')
+        print(_ok(f"  [OK] Commitment {args.id} marked as completed."))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_commit_drop(args):
+    try:
+        database.update_commitment_status(args.id, 'dropped')
+        print(_warn(f"  [--] Commitment {args.id} marked as dropped."))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_commit_delete(args):
+    choice = _safe_input(f"Delete Commitment {args.id}? [y/N]: ").strip().lower()
+    if choice in ('y', 'yes'):
+        try:
+            database.delete_commitment(args.id)
+            print(_ok(f"  [OK] Commitment {args.id} deleted."))
+        except ValueError as e:
+            print(_err(f"  [!!] {e}"))
+    else:
+        print("  [--] Cancelled.")
+
+
+# ──────────────────────────────────────────────────────────────────────
 # CLI Parser
 # ──────────────────────────────────────────────────────────────────────
 
@@ -639,7 +776,7 @@ def main():
         p_board = sub.add_parser("board", help="Monochromatic scoreboard with Goal Shielding")
         p_board.add_argument("-l", "--show-lagging", action="store_true", help="Override Goal Shielding")
 
-        sub.add_parser("review", help="Weekly cadence of accountability")
+        sub.add_parser("review", help="Weekly cadence of accountability (4DX WIG Session)")
 
         # WIG management
         p_wig = sub.add_parser("wig", help="Manage Wildly Important Goals")
@@ -690,6 +827,28 @@ def main():
         ll = ls.add_parser("list", help="List all Lead Measures")
         ll.add_argument("-a", "--all", action="store_true", help="Show all Lead Measures")
 
+        # Commitment management (Discipline 4)
+        p_commit = sub.add_parser("commit", help="Manage weekly high-leverage commitments")
+        cs = p_commit.add_subparsers(dest="subcommand", required=True)
+
+        ca = cs.add_parser("add", help="Add a weekly commitment")
+        ca.add_argument("title", help="Commitment description")
+        ca.add_argument("--wig-id", type=int, help="Optional WIG ID to link")
+
+        cl = cs.add_parser("list", help="List weekly commitments")
+        cl.add_argument("--status", choices=["pending", "completed", "dropped", "all"], default="pending")
+        cl.add_argument("-a", "--all", action="store_true", help="Show all commitments (overrides status)")
+        cl.add_argument("--wig-id", type=int, help="Filter by WIG ID")
+
+        cd = cs.add_parser("done", help="Mark a commitment as completed")
+        cd.add_argument("id", type=int)
+
+        cdr = cs.add_parser("drop", help="Mark a commitment as dropped")
+        cdr.add_argument("id", type=int)
+
+        cdel = cs.add_parser("delete", help="Delete a commitment")
+        cdel.add_argument("id", type=int)
+
         args = parser.parse_args()
 
         # ── Auth Gate ─────────────────────────────────────────────────────
@@ -724,6 +883,9 @@ def main():
         elif args.command == "lead":
             {"add": cmd_lead_add, "edit": cmd_lead_edit, "delete": cmd_lead_delete, 
              "list": cmd_lead_list}[args.subcommand](args)
+        elif args.command == "commit":
+            {"add": cmd_commit_add, "list": cmd_commit_list, "done": cmd_commit_done,
+             "drop": cmd_commit_drop, "delete": cmd_commit_delete}[args.subcommand](args)
 
     except (KeyboardInterrupt, EOFError):
         print("\n  [--] Interrupted.")
@@ -731,3 +893,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
