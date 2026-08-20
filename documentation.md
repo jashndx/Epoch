@@ -11,8 +11,7 @@ Complete guide to every command in the Epoch execution engine. Read the [README]
 3. [Daily Execution & Tracking](#3-daily-execution--tracking)
 4. [Weekly Commitments & The WIG Session](#4-weekly-commitments--the-wig-session)
 5. [Weekly Calibration (The 4DX WIG Session)](#5-weekly-calibration-the-4dx-wig-session)
-6. [Data Export & Cleanup](#6-data-export--cleanup)
-7. [Security & Infrastructure (Aegis Protocol)](#7-security--infrastructure-aegis-protocol)
+6. [Security & Infrastructure (Aegis Protocol)](#6-security--infrastructure-aegis-protocol)
 
 ---
 
@@ -385,28 +384,6 @@ Your retrospective answers, win-rate, and new commitments are permanently append
 
 ---
 
-## 6. Data Export & Cleanup
-
-### `epoch export`
-
-Export all WIGs, lead measures, and their data as structured JSON.
-
-**Options:**
-| Flag | Description |
-|------|-------------|
-| `--format json` | Output format (default: `json`) |
-
-**Example:**
-```bash
-# Print to terminal
-epoch export
-
-# Save to file
-epoch export > my_data.json
-```
-
----
-
 ## 6. Security & Infrastructure (Aegis Protocol)
 
 Epoch ensures your data never leaks and never requires a manual password during daily use.
@@ -453,5 +430,5 @@ Displays the current version of Epoch.
 
 ```bash
 epoch --version
-# epoch 0.2.0
+# epoch 0.3.0
 ```

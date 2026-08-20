@@ -150,7 +150,6 @@ epoch review
 
 | Command | Description |
 |---------|-------------|
-| `epoch export [--format json]` | Export all data (WIGs, Leads, Logs, Commitments) as JSON |
 | `epoch log-delete --date DD-MM-YYYY --lead-id <id>` | Delete a log entry |
 | `epoch --version` | Show version |
 

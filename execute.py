@@ -193,25 +193,12 @@ def cmd_import_key(args):
         print(_err(f"  [!!] {e}"))
 
 
-def cmd_export(args):
-    wigs = database.get_all_wigs_with_measures()
-    commitments = database.get_all_commitments()
-    if args.format == 'json':
-        data = {'wigs': wigs, 'commitments': commitments}
-        print(json.dumps(data, indent=2))
-    elif args.format == 'csv':
-        print(_err("  [!!] CSV export not implemented yet. Use JSON."))
-    else:
-        data = {'wigs': wigs, 'commitments': commitments}
-        print(json.dumps(data, indent=2))
-
-
 def _calculate_lead_progress(lm, history, today_date_str):
     """Calculate progress stats for binary, frequency, or numeric lead measures."""
-    ltype = lm.get('lead_type', 'binary') or 'binary'
-    unit = lm.get('unit', 'units') or 'units'
-    tfreq = lm.get('target_frequency', 7) or 7
-    tval = lm.get('target_value', 1.0) or 1.0
+    ltype = lm.get('lead_type') or 'binary'
+    unit = lm.get('unit') or ('days' if ltype != 'numeric' else 'units')
+    tfreq = int(lm.get('target_frequency') or 7)
+    tval = float(lm.get('target_value') or 1.0)
 
     # Determine elapsed window size (max 7, or days since created)
     window_days = 7
@@ -232,7 +219,7 @@ def _calculate_lead_progress(lm, history, today_date_str):
             bar_chars.append(ASCII_BLOCK_EMPTY)
         else:
             bs = item.get('binary_success', 0)
-            val = float(item.get('value', 0.0) or 0.0)
+            val = float(item.get('value', 0.0) if item.get('value') is not None else bs)
             if ltype == 'numeric':
                 total_numeric += val
                 if val > 0:
@@ -252,7 +239,7 @@ def _calculate_lead_progress(lm, history, today_date_str):
 
     if ltype == 'numeric':
         rate = min(100.0, (total_numeric / tval * 100.0)) if tval > 0 else 0.0
-        today_val = today_item['value'] if today_item else None
+        today_val = float(today_item['value']) if (today_item and today_item.get('value') is not None) else None
         today_tag = f"+{today_val:.1f} {unit}" if today_val is not None else "----"
         stat_label = f"{total_numeric:.1f}/{tval:.1f} {unit}"
     elif ltype == 'frequency':
@@ -572,7 +559,7 @@ def cmd_review(args):
             f.write("# Accountability Ledger\n\n")
             f.write("Epoch execution retrospectives.\n\n---\n\n")
         f.write(f"## {today.strftime('%d-%m-%Y %H:%M')}\n")
-        f.write(f"- **Win-Rate**: {overall:.1f}% ({total_completions}/{total_logged})\n")
+        f.write(f"- **Win-Rate**: {overall:.1f}%\n")
         f.write(f"- **What broke the system?**: {retro}\n")
         f.write(f"- **Adjustment**: {commit}\n")
         if new_commitments:
@@ -682,21 +669,37 @@ def cmd_wig_status(args):
 
 
 def cmd_lead_add(args):
+    desc = args.desc.strip() if args.desc else ""
+    trigger = args.trigger.strip() if args.trigger else ""
+    if not desc or not trigger:
+        print(_err("  [!!] Description and trigger cannot be empty."))
+        return
+
+    target_frequency = args.frequency if args.frequency is not None else 7
+    target_value = args.target_val if args.target_val is not None else 1.0
+
+    if args.target is not None:
+        if args.type == 'frequency':
+            target_frequency = int(args.target)
+        elif args.type == 'numeric':
+            target_value = float(args.target)
+
     try:
         lid = database.add_lead_measure(
             wig_id=args.wig_id,
-            description=args.desc,
-            if_then_trigger=args.trigger,
+            description=desc,
+            if_then_trigger=trigger,
             lead_type=args.type,
-            target_frequency=args.frequency,
-            target_value=args.target_val,
+            target_frequency=target_frequency,
+            target_value=target_value,
             unit=args.unit
         )
         type_tag = args.type.upper()
         if args.type == 'frequency':
-            type_tag += f" ({args.frequency}x/wk)"
+            type_tag += f" ({target_frequency}x/wk)"
         elif args.type == 'numeric':
-            type_tag += f" ({args.target_val} {args.unit}/wk)"
+            unit_name = args.unit.strip() if args.unit else "units"
+            type_tag += f" ({target_value:.1f} {unit_name}/wk)"
         print(_ok(f"  [OK] Lead Measure created [{type_tag}]. ID: {lid}"))
     except ValueError as e:
         print(_err(f"  [!!] {e}"))
@@ -709,6 +712,10 @@ def cmd_lead_edit(args):
     if args.type is not None: kwargs['lead_type'] = args.type
     if args.frequency is not None: kwargs['target_frequency'] = args.frequency
     if args.target_val is not None: kwargs['target_value'] = args.target_val
+    if args.target is not None:
+        kwargs['target_value'] = float(args.target)
+        if args.type == 'frequency' or (args.target <= 7 and args.target.is_integer()):
+            kwargs['target_frequency'] = int(args.target)
     if args.unit is not None: kwargs['unit'] = args.unit.strip()
     
     if not kwargs:
@@ -749,12 +756,14 @@ def cmd_lead_list(args):
         if not w.get('lead_measures'):
             print("    (none)")
         for lm in w.get('lead_measures', []):
-            ltype = lm.get('lead_type', 'binary') or 'binary'
+            ltype = lm.get('lead_type') or 'binary'
             type_str = ltype.upper()
             if ltype == 'frequency':
                 type_str += f" ({lm.get('target_frequency', 7)}x/wk)"
             elif ltype == 'numeric':
-                type_str += f" ({lm.get('target_value', 1.0)} {lm.get('unit', 'units')}/wk)"
+                t_val = float(lm.get('target_value') or 1.0)
+                u_str = lm.get('unit') or 'units'
+                type_str += f" ({t_val:.1f} {u_str}/wk)"
 
             print(f"    ID:{lm['id']} [{type_str}] {lm['description']}")
             print(f"    TRIGGER: {lm['if_then_trigger']}")
@@ -843,9 +852,6 @@ def main():
         p_import_key = sub.add_parser("import-key", help="Import Aegis key from hex string")
         p_import_key.add_argument("key_hex", help="Hex string of the key")
 
-        p_export = sub.add_parser("export", help="Export data")
-        p_export.add_argument("--format", choices=["json", "csv"], default="json")
-
         p_log = sub.add_parser("log", help="Log daily lead measure execution (<5s)")
         p_log.add_argument("-d", "--date", help="Override date (DD-MM-YYYY)")
 
@@ -896,8 +902,9 @@ def main():
         la.add_argument("--desc", required=True)
         la.add_argument("--trigger", required=True, help="If/Then implementation intention")
         la.add_argument("--type", choices=["binary", "frequency", "numeric"], default="binary", help="Measure type (default: binary)")
-        la.add_argument("--frequency", type=int, default=7, help="Target days/week for frequency type (1-7)")
-        la.add_argument("--target-val", type=float, default=1.0, help="Weekly target amount for numeric type")
+        la.add_argument("--target", type=float, help="Weekly target (e.g. 15 for numeric, 4 for frequency)")
+        la.add_argument("--frequency", type=int, help="Target days/week for frequency type (1-7)")
+        la.add_argument("--target-val", type=float, help="Weekly target amount for numeric type")
         la.add_argument("--unit", default="units", help="Unit of measurement for numeric type (e.g. hrs, problems)")
         
         le = ls.add_parser("edit", help="Edit a Lead Measure")
@@ -905,6 +912,7 @@ def main():
         le.add_argument("--desc")
         le.add_argument("--trigger")
         le.add_argument("--type", choices=["binary", "frequency", "numeric"])
+        le.add_argument("--target", type=float)
         le.add_argument("--frequency", type=int)
         le.add_argument("--target-val", type=float)
         le.add_argument("--unit")
@@ -956,7 +964,6 @@ def main():
         dispatch = {
             "init": cmd_init,
             "export-key": cmd_export_key,
-            "export": cmd_export,
             "log": cmd_log,
             "log-delete": cmd_log_delete,
             "board": cmd_board,

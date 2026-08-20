@@ -274,20 +274,33 @@ def update_wig_status(wig_id, status):
 def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1,
                      lead_type='binary', target_frequency=7, target_value=1.0, unit=None):
     """Add a flexible lead measure (binary, frequency, or numeric) to an active WIG."""
+    if not description or not description.strip():
+        raise ValueError("Lead measure description cannot be empty.")
+    if not if_then_trigger or not if_then_trigger.strip():
+        raise ValueError("Lead measure trigger cannot be empty.")
+
+    description = description.strip()
+    if_then_trigger = if_then_trigger.strip()
+
     if lead_type not in ('binary', 'frequency', 'numeric'):
         raise ValueError("Invalid lead_type. Must be 'binary', 'frequency', or 'numeric'.")
+
     if lead_type == 'frequency':
-        target_frequency = int(target_frequency)
+        target_frequency = int(target_frequency or 7)
         if not (1 <= target_frequency <= 7):
             raise ValueError("target_frequency must be between 1 and 7 days per week.")
+        target_value = 1.0
+        unit = "days"
     elif lead_type == 'numeric':
-        target_value = float(target_value)
+        target_value = float(target_value or 1.0)
         if target_value <= 0:
             raise ValueError("target_value must be greater than 0.")
-        if not unit or not unit.strip():
-            unit = "units"
-        else:
-            unit = unit.strip()
+        unit = unit.strip() if unit and unit.strip() else "units"
+        target_frequency = 7
+    else:  # binary
+        target_frequency = 7
+        target_value = 1.0
+        unit = "days"
 
     with get_db_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -384,11 +397,15 @@ def update_lead_measure(lead_id, **kwargs):
     params = []
     
     if 'description' in kwargs:
+        if not kwargs['description'] or not kwargs['description'].strip():
+            raise ValueError("Description cannot be empty.")
         updates.append("description = ?")
-        params.append(kwargs['description'])
+        params.append(kwargs['description'].strip())
     if 'if_then_trigger' in kwargs:
+        if not kwargs['if_then_trigger'] or not kwargs['if_then_trigger'].strip():
+            raise ValueError("Trigger cannot be empty.")
         updates.append("if_then_trigger = ?")
-        params.append(kwargs['if_then_trigger'])
+        params.append(kwargs['if_then_trigger'].strip())
     if 'lead_type' in kwargs:
         if kwargs['lead_type'] not in ('binary', 'frequency', 'numeric'):
             raise ValueError("Invalid lead_type. Must be binary, frequency, or numeric.")
@@ -407,8 +424,9 @@ def update_lead_measure(lead_id, **kwargs):
         updates.append("target_value = ?")
         params.append(val)
     if 'unit' in kwargs:
-        updates.append("unit = ?")
-        params.append(kwargs['unit'])
+        if kwargs['unit'] is not None:
+            updates.append("unit = ?")
+            params.append(kwargs['unit'].strip() or "units")
         
     if not updates:
         return True
