@@ -12,6 +12,7 @@ Complete guide to every command in the Epoch execution engine. Read the [README]
 4. [Weekly Commitments & The WIG Session](#4-weekly-commitments--the-wig-session)
 5. [Weekly Calibration (The 4DX WIG Session)](#5-weekly-calibration-the-4dx-wig-session)
 6. [Security & Infrastructure (Aegis Protocol)](#6-security--infrastructure-aegis-protocol)
+7. [Data Management, Backups & Resetting](#7-data-management-backups--resetting)
 
 ---
 
@@ -547,5 +548,70 @@ Displays the current version of Epoch.
 
 ```bash
 epoch --version
-# epoch 0.4.0
+# epoch 0.5.0
+```
+
+---
+
+## 7. Data Management, Backups & Resetting
+
+### `epoch log-delete`
+
+Deletes a specific log entry if you made an accidental entry.
+
+**Arguments:**
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--date` | Yes | Date of the entry in `DD-MM-YYYY` |
+| `--lead-id` | Yes | Lead measure ID |
+
+**Example:**
+```bash
+epoch log-delete --date 20-08-2026 --lead-id 2
+```
+
+---
+
+### How to Back Up Epoch
+
+All data and retrospectives are stored in `~/.epoch/` (`C:\Users\<User>\.epoch` on Windows).
+
+1. **Encrypted Database**: `~/.epoch/execution_state.db`
+2. **Weekly Retrospective Ledger**: `~/.epoch/accountability_ledger.md`
+3. **Encryption Key**: Run `epoch export-key` and save the hex key in a password manager.
+
+---
+
+### How to Reset Epoch
+
+#### Option A: Full Hard Reset (Complete Clean Slate)
+Wipes all goals, leads, logs, commitments, retrospectives, and encryption markers.
+
+**Windows (PowerShell):**
+```powershell
+Remove-Item -Recurse -Force ~/.epoch
+epoch init
+epoch init-sec   # (optional: re-activate Aegis encryption)
+```
+
+**macOS / Linux:**
+```bash
+rm -rf ~/.epoch
+epoch init
+epoch init-sec   # (optional: re-activate Aegis encryption)
+```
+
+#### Option B: Data-Only Reset (Keep Retrospective Notes)
+Clears goals and habits while preserving `accountability_ledger.md`.
+
+**Windows (PowerShell):**
+```powershell
+Remove-Item ~/.epoch/execution_state.db* -Force
+epoch init
+```
+
+**macOS / Linux:**
+```bash
+rm ~/.epoch/execution_state.db*
+epoch init
 ```
