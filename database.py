@@ -302,7 +302,7 @@ def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1
         target_value = 1.0
         unit = "days"
     elif lead_type == 'numeric':
-        target_value = float(target_value or 1.0)
+        target_value = float(target_value) if target_value is not None else 1.0
         if target_value <= 0:
             raise ValueError("target_value must be greater than 0.")
         unit = unit.strip() if unit and unit.strip() else "units"

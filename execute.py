@@ -9,6 +9,7 @@ designed to eliminate decision fatigue and force measurable progress.
 import argparse
 import sys
 import re
+import json
 from datetime import datetime, timedelta
 import os
 
@@ -347,7 +348,11 @@ def _calculate_lead_progress(lm, history, today_date_str):
                 else:
                     bar_chars.append(ASCII_BLOCK_FAILURE)
 
-    bar = "".join(bar_chars)
+    # Render the bar to the active window width (days since creation, capped).
+    # Previously this always printed 7 cells, so a lead created today showed
+    # 6 phantom "failure" bars alongside a "1/1 days" stat. Now the bar width
+    # matches the window used to compute the rate.
+    bar = "".join(bar_chars[-window_days:])
     today_item = history[-1]
 
     if ltype == 'numeric':
@@ -481,6 +486,93 @@ def cmd_log_delete(args):
         print(_ok(f"  [OK] Log deleted for Lead ID {args.lead_id} on {args.date}"))
     except ValueError as e:
         print(_err(f"  [!!] {e}"))
+
+
+def _compute_board_stats(wigs, today_str):
+    """Aggregate today's counts, status tag, and weekly win-rate.
+
+    Returns a dict, or raises ValueError when there are no active WIGs.
+    """
+    if not wigs:
+        raise ValueError("No active WIGs.")
+
+    completed_today = 0
+    pending_today = 0
+    failed_today = 0
+    all_lead_rates = []
+    dates_list = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d")
+                  for i in range(6, -1, -1)]
+
+    for w in wigs:
+        for lm in w['lead_measures']:
+            s = database.get_log_for_date(today_str, lm['id'])
+            if s is None:
+                pending_today += 1
+            elif s.get('binary_success') == 1:
+                completed_today += 1
+            else:
+                failed_today += 1
+            history = database.get_lead_measure_history(lm['id'], dates_list)
+            all_lead_rates.append(_calculate_lead_progress(lm, history, today_str)['rate'])
+
+    if failed_today > 0:
+        status = "BEHIND"
+    elif pending_today > 0:
+        status = "WINNING" if completed_today > 0 else "PENDING"
+    else:
+        status = "WINNING"
+
+    return {
+        'status': status,
+        'completed_today': completed_today,
+        'pending_today': pending_today,
+        'failed_today': failed_today,
+        'win_rate': (sum(all_lead_rates) / len(all_lead_rates)) if all_lead_rates else 0.0,
+        'lead_count': len(all_lead_rates),
+    }
+
+
+def _build_summary():
+    """Compact snapshot for `epoch status`: win-rate, streak, active WIGs,
+    today's tally, and pending commitments. Returns a JSON-serialisable dict
+    (or None when there is nothing to report)."""
+    wigs = database.get_active_wigs_with_measures()
+    if not wigs:
+        return None
+    try:
+        stats = _compute_board_stats(wigs, _today_str())
+    except ValueError:
+        return None
+    streak = database.calculate_streak(_today_str())
+    return {
+        'win_rate': round(stats['win_rate'], 1),
+        'streak': streak,
+        'active_wigs': len(wigs),
+        'completed_today': stats['completed_today'],
+        'pending_today': stats['pending_today'],
+        'failed_today': stats['failed_today'],
+        'status': stats['status'],
+        'pending_commitments': len(database.get_commitments_by_status('pending')),
+    }
+
+
+def cmd_status(args):
+    """Print a compact one-line status snapshot, optionally as JSON."""
+    summary = _build_summary()
+    if summary is None:
+        print("  [--] No active WIGs. Add a WIG first (e.g., epoch wig add).")
+        return
+    if getattr(args, 'json', False):
+        print(json.dumps(summary))
+        return
+    print(_line())
+    print(f"  STATUS: {summary['status']}  |  STREAK: {summary['streak']} "
+          f"|  WIGs: {summary['active_wigs']}")
+    print(f"  TODAY: {summary['completed_today']} done / {summary['pending_today']} pending "
+          f"/ {summary['failed_today']} missed")
+    print(f"  WEEKLY WIN-RATE: {summary['win_rate']:.1f}%  |  "
+          f"PENDING COMMITMENTS: {summary['pending_commitments']}")
+    print(_line())
 
 
 def cmd_board(args):
@@ -1145,6 +1237,8 @@ def main():
         p_board.add_argument("-l", "--show-lagging", action="store_true", help="Override Goal Shielding")
 
         sub.add_parser("review", help="Weekly cadence of accountability (4DX WIG Session)")
+        p_status = sub.add_parser("status", help="Compact scoreboard snapshot (win-rate, streak, today, commitments)")
+        p_status.add_argument("--json", action="store_true", help="Emit JSON for scripting/CI")
         p_share = sub.add_parser("share", help="Generate a weekly execution summary report for mentors/peers")
         p_share.add_argument("-m", "--mentor", help="Mentor or Professor name (e.g. -m 'Prof. Miller')")
         p_share.add_argument("--raw", "--md", action="store_true", help="Output pure GitHub-flavored Markdown")
@@ -1258,6 +1352,7 @@ def main():
             "log-delete": cmd_log_delete,
             "board": cmd_board,
             "review": cmd_review,
+            "status": cmd_status,
             "share": cmd_share,
         }
 
