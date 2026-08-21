@@ -118,6 +118,45 @@ def _calculate_wig_pace(w, today):
     }
 
 
+def _get_latest_retrospective():
+    """Extract the most recent retrospective from accountability_ledger.md."""
+    if not os.path.exists(LEDGER_PATH):
+        return None
+
+    try:
+        with open(LEDGER_PATH, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        sections = content.split("## ")
+        if len(sections) < 2:
+            return None
+
+        last_section = sections[-1]
+        lines = last_section.strip().split("\n")
+        
+        date_header = lines[0].strip()
+        retro = None
+        adjustment = None
+
+        for line in lines:
+            line_str = line.strip()
+            if line_str.startswith("- **What broke the system?**:"):
+                retro = line_str.replace("- **What broke the system?**:", "").strip()
+            elif line_str.startswith("- **Adjustment**:"):
+                adjustment = line_str.replace("- **Adjustment**:", "").strip()
+
+        if retro or adjustment:
+            return {
+                'date': date_header,
+                'retro': retro or "No obstacles reported.",
+                'adjustment': adjustment or "Continue existing protocol."
+            }
+    except Exception:
+        return None
+
+    return None
+
+
 def _now():
     return datetime.now()
 
@@ -769,46 +808,145 @@ def cmd_wig_progress(args):
 
 
 def cmd_share(args):
-    """Generate a minimalist, copy-pasteable execution report card."""
+    """Generate a clean weekly execution summary report for mentors, professors, or peers."""
     today = _now()
     today_str = _today_str()
     dates_list = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+    start_date_str = _to_display_date(dates_list[0])
+    end_date_str = _today_display()
 
     wigs = database.get_active_wigs_with_measures()
     streak = database.calculate_streak(today_str)
 
+    lead_stats = []
     all_lead_rates = []
     for w in wigs:
         for lm in w['lead_measures']:
             history = database.get_lead_measure_history(lm['id'], dates_list)
             prog = _calculate_lead_progress(lm, history, today_str)
             all_lead_rates.append(prog['rate'])
+            lead_stats.append({
+                'wig_title': w['title'],
+                'description': lm['description'],
+                'rate': prog['rate'],
+                'stat_label': prog['stat_label']
+            })
 
     overall_rate = (sum(all_lead_rates) / len(all_lead_rates)) if all_lead_rates else 0.0
-    active_commits = database.get_commitments_by_status('pending')
 
-    print()
-    print(_line())
-    print(_center(" EPOCH EXECUTION REPORT "))
-    print(_line())
-    print(f"  Date: {_today_display()} ({_day_label()})")
-    print(f"  Weekly Win-Rate: {overall_rate:.1f}%  |  Streak: {streak} Day{'s' if streak != 1 else ''}")
-    print()
-    print("  Active Goals:")
-    if not wigs:
-        print("    (none)")
-    for w in wigs:
-        pace_info = _calculate_wig_pace(w, today)
-        curr_str = f" [{w.get('current_metric')}]" if w.get('current_metric') else ""
-        print(f"    - {w['title']}{curr_str} (Pace: {pace_info['pace_tag']})")
+    # Commitments: pending and recently completed (last 7 days)
+    cutoff_dt = (today - timedelta(days=7)).strftime("%Y-%m-%d")
+    all_completed = database.get_commitments_by_status('completed')
+    recent_completed = [
+        c for c in all_completed
+        if c.get('completed_at') and c['completed_at'][:10] >= cutoff_dt
+    ]
+    pending_commits = database.get_commitments_by_status('pending')
 
-    if active_commits:
-        print("\n  Weekly Commitments:")
-        for c in active_commits:
+    # Retrospective
+    retro_data = None if getattr(args, 'no_retro', False) else _get_latest_retrospective()
+    mentor_name = getattr(args, 'mentor', None)
+
+    is_raw = getattr(args, 'raw', False) or getattr(args, 'md', False)
+
+    if is_raw:
+        # Pure GFM Markdown format
+        print("# WEEKLY EXECUTION REPORT")
+        print(f"**Period**: {start_date_str} to {end_date_str} ({_day_label()}) | **Streak**: {streak} Day{'s' if streak != 1 else ''} | **Win-Rate**: {overall_rate:.1f}%")
+        if mentor_name:
+            print(f"**Prepared for**: {mentor_name.strip()}")
+        print("\n---")
+
+        print("\n### Wildly Important Goals")
+        if not wigs:
+            print("- *(none)*")
+        for w in wigs:
+            pace_info = _calculate_wig_pace(w, today)
+            curr_str = f" -> [current: {w.get('current_metric')}]" if w.get('current_metric') else ""
+            print(f"- **{w['title']}**: {w['baseline_metric']}{curr_str} -> {w['target_metric']} | Deadline: {w['deadline']} ({pace_info['days_left']}d left)")
+            if pace_info['progress_pct'] is not None:
+                print(f"  - Pace: **{pace_info['pace_tag']}** ({pace_info['progress_pct']:.1f}% progress vs {pace_info['timeline_pct']:.1f}% time elapsed)")
+            else:
+                print(f"  - Pace: **{pace_info['pace_tag']}**")
+
+        print("\n---")
+        print("\n### Habit & Lead Measure Execution")
+        if not lead_stats:
+            print("- *(none)*")
+        for ls in lead_stats:
+            print(f"- **{ls['description']}**: {ls['rate']:.1f}% ({ls['stat_label']})")
+
+        print("\n---")
+        print("\n### Deliverables & Commitments")
+        if not recent_completed and not pending_commits:
+            print("- *(none)*")
+        for c in recent_completed:
             wig_tag = f" [{c['wig_title']}]" if c.get('wig_title') else ""
-            print(f"    - [ ] {c['title']}{wig_tag}")
-    print(_line())
-    print()
+            print(f"- [x] {c['title']}{wig_tag}")
+        for c in pending_commits:
+            wig_tag = f" [{c['wig_title']}]" if c.get('wig_title') else ""
+            print(f"- [ ] {c['title']}{wig_tag}")
+
+        if retro_data:
+            print("\n---")
+            print("\n### Retrospective & Adjustments")
+            print(f"- **Friction / Obstacle**: {retro_data['retro']}")
+            print(f"- **Actionable Adjustment**: {retro_data['adjustment']}")
+        print()
+    else:
+        # Clean terminal bordered view
+        print()
+        print(_line())
+        print(_center(" WEEKLY EXECUTION REPORT "))
+        print(_line())
+        print(f"  Period: {start_date_str} to {end_date_str} ({_day_label()})")
+        print(f"  Weekly Win-Rate: {overall_rate:.1f}%  |  Streak: {streak} Day{'s' if streak != 1 else ''}")
+        if mentor_name:
+            print(f"  Prepared for: {mentor_name.strip()}")
+        print(_line("-"))
+
+        print("  WILDLY IMPORTANT GOALS:")
+        if not wigs:
+            print("    (none)")
+        for w in wigs:
+            pace_info = _calculate_wig_pace(w, today)
+            curr_str = f"  -->  [current: {w.get('current_metric')}]" if w.get('current_metric') else ""
+            print(f"\n    {w['title']}")
+            print(f"    {w['baseline_metric']}{curr_str}  -->  {w['target_metric']}  |  {w['deadline']} ({pace_info['days_left']}d left)")
+            if pace_info['progress_pct'] is not None:
+                print(f"    PACE: {pace_info['pace_tag']} ({pace_info['progress_pct']:.1f}% progress vs {pace_info['timeline_pct']:.1f}% time elapsed)")
+            else:
+                print(f"    PACE: {pace_info['pace_tag']}")
+
+        print()
+        print(_line("-"))
+        print("  LEAD MEASURE EXECUTION:")
+        if not lead_stats:
+            print("    (none)")
+        for ls in lead_stats:
+            print(f"    - {ls['description']}: {ls['rate']:.1f}% ({ls['stat_label']})")
+
+        print()
+        print(_line("-"))
+        print("  DELIVERABLES & COMMITMENTS:")
+        if not recent_completed and not pending_commits:
+            print("    (none)")
+        for c in recent_completed:
+            wig_tag = f" [{c['wig_title']}]" if c.get('wig_title') else ""
+            print(f"    [x] {c['title']}{wig_tag}")
+        for c in pending_commits:
+            wig_tag = f" [{c['wig_title']}]" if c.get('wig_title') else ""
+            print(f"    [ ] {c['title']}{wig_tag}")
+
+        if retro_data:
+            print()
+            print(_line("-"))
+            print("  RETROSPECTIVE & ADJUSTMENTS:")
+            print(f"    - Friction: {retro_data['retro']}")
+            print(f"    - Adjustment: {retro_data['adjustment']}")
+
+        print(_line())
+        print()
 
 
 def cmd_lead_add(args):
@@ -1007,7 +1145,10 @@ def main():
         p_board.add_argument("-l", "--show-lagging", action="store_true", help="Override Goal Shielding")
 
         sub.add_parser("review", help="Weekly cadence of accountability (4DX WIG Session)")
-        sub.add_parser("share", help="Generate a shareable execution report card")
+        p_share = sub.add_parser("share", help="Generate a weekly execution summary report for mentors/peers")
+        p_share.add_argument("-m", "--mentor", help="Mentor or Professor name (e.g. -m 'Prof. Miller')")
+        p_share.add_argument("--raw", "--md", action="store_true", help="Output pure GitHub-flavored Markdown")
+        p_share.add_argument("--no-retro", action="store_true", help="Exclude weekly retrospective section")
 
         # WIG management
         p_wig = sub.add_parser("wig", help="Manage Wildly Important Goals")

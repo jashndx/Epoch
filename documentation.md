@@ -415,26 +415,88 @@ Your retrospective answers, win-rate, and new commitments are permanently append
 
 ### `epoch share`
 
-Generates a clean, copy-pasteable execution report card ready to share with peers, study partners, or your team:
+Generates a structured weekly execution summary tailored for campus mentors, professors, research advisors, or study groups. It aggregates active WIGs, lead measure habit consistency, completed/pending deliverables, and recent retrospective insights.
 
 ```bash
-epoch share
+epoch share [-m MENTOR] [--raw] [--no-retro]
 ```
 
-**Output:**
+**Arguments:**
+| Flag | Description |
+|------|-------------|
+| `-m`, `--mentor <name>` | Adds mentor/professor attribution to the report header (e.g. `-m "Prof. Miller"`) |
+| `--raw`, `--md` | Outputs pure GitHub-Flavored Markdown without decorative borders (ideal for Notion, Canvas, Slack, Discord, or email) |
+| `--no-retro` | Excludes the weekly retrospective section |
+
+**Example 1: Terminal View (Default)**
+```bash
+epoch share -m "Dr. Sharma"
+```
 ```
 ==============================================================
-                    EPOCH EXECUTION REPORT                    
+                   WEEKLY EXECUTION REPORT                    
 ==============================================================
-  Date: 21-08-2026 (FRI)
+  Period: 15-08-2026 to 21-08-2026 (FRI)
   Weekly Win-Rate: 85.7%  |  Streak: 5 Days
+  Prepared for: Dr. Sharma
+--------------------------------------------------------------
+  WILDLY IMPORTANT GOALS:
 
-  Active Goals:
-    - Complete striver sheet [45%] (Pace: AHEAD OF PACE)
+    Complete striver sheet
+    21%  -->  [current: 45%]  -->  100%  |  31-12-2026 (132d left)
+    PACE: AHEAD OF PACE (30.4% progress vs 5.0% time elapsed)
 
-  Weekly Commitments:
-    - [ ] Draft architecture RFC [Ship analytics engine]
+--------------------------------------------------------------
+  LEAD MEASURE EXECUTION:
+    - DSA: 85.7% (6/7 days)
+    - LeetCode Problems: 100.0% (15.0/15.0 problems)
+    - Mock Interview: 66.7% (2/3 target days)
+
+--------------------------------------------------------------
+  DELIVERABLES & COMMITMENTS:
+    [x] Solve 2 sheets [Complete striver sheet]
+    [ ] Complete Graph module [Complete striver sheet]
+
+--------------------------------------------------------------
+  RETROSPECTIVE & ADJUSTMENTS:
+    - Friction: Distraction during evening study block.
+    - Adjustment: Establish phone-free study window from 8 PM to 10 PM.
 ==============================================================
+```
+
+**Example 2: Pure Markdown View (Copy-Paste / Piping)**
+```bash
+epoch share --raw -m "Prof. Miller"
+```
+```markdown
+# WEEKLY EXECUTION REPORT
+**Period**: 15-08-2026 to 21-08-2026 (FRI) | **Streak**: 5 Days | **Win-Rate**: 85.7%
+**Prepared for**: Prof. Miller
+
+---
+
+### Wildly Important Goals
+- **Complete striver sheet**: 21% -> [current: 45%] -> 100% | Deadline: 31-12-2026 (132d left)
+  - Pace: **AHEAD OF PACE** (30.4% progress vs 5.0% time elapsed)
+
+---
+
+### Habit & Lead Measure Execution
+- **DSA**: 85.7% (6/7 days)
+- **LeetCode Problems**: 100.0% (15.0/15.0 problems)
+- **Mock Interview**: 66.7% (2/3 target days)
+
+---
+
+### Deliverables & Commitments
+- [x] Solve 2 sheets [Complete striver sheet]
+- [ ] Complete Graph module [Complete striver sheet]
+
+---
+
+### Retrospective & Adjustments
+- **Friction / Obstacle**: Distraction during evening study block.
+- **Actionable Adjustment**: Establish phone-free study window from 8 PM to 10 PM.
 ```
 
 ---

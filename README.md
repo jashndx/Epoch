@@ -108,7 +108,7 @@ epoch review
 | `epoch log [-d DD-MM-YYYY]` | Log daily execution (optional date override) |
 | `epoch board [-l]` | Scoreboard with streaks & Goal Shielding (`-l` to show pace & lag metrics) |
 | `epoch review` | Weekly 3-step 4DX WIG session → appended to accountability ledger |
-| `epoch share` | Generate a clean execution report card for peer/team check-ins |
+| `epoch share [-m MENTOR] [--raw] [--no-retro]` | Generate a weekly summary report for mentors, professors, or peers (`--raw` for pure Markdown) |
 
 ### Goal Management (WIGs)
 
