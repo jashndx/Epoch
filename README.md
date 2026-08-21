@@ -106,8 +106,9 @@ epoch review
 |---------|-------------|
 | `epoch init` | Initialize database |
 | `epoch log [-d DD-MM-YYYY]` | Log daily execution (optional date override) |
-| `epoch board [-l]` | Weekly scoreboard (`-l` to show shielded metrics) |
-| `epoch review` | Weekly retrospective → appended to accountability ledger |
+| `epoch board [-l]` | Scoreboard with streaks & Goal Shielding (`-l` to show pace & lag metrics) |
+| `epoch review` | Weekly 3-step 4DX WIG session → appended to accountability ledger |
+| `epoch share` | Generate a clean execution report card for peer/team check-ins |
 
 ### Goal Management (WIGs)
 
@@ -115,6 +116,7 @@ epoch review
 |---------|-------------|
 | `epoch wig add --title --baseline --target --deadline` | Create a goal (max 2 active) |
 | `epoch wig list [--status active\|completed\|dropped\|archived\|all] [-a]` | List goals (default: active only) |
+| `epoch wig progress <id> <current_val>` | Update current progress metric (e.g. `45%`, `12`) |
 | `epoch wig edit <id> [--title] [--baseline] [--target] [--deadline]` | Edit a goal |
 | `epoch wig status <id> <active\|completed\|dropped\|archived>` | Update goal status |
 | `epoch wig delete <id>` | Delete a goal (with confirmation) |

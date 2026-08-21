@@ -5,7 +5,7 @@ Falls back to plain sqlite3 when security is not initialized.
 """
 
 import sqlite3 as _plain_sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from config import DB_PATH, DB_BACKUP_PATH, MAX_ACTIVE_WIGS, MAX_LEADS_PER_WIG, VALID_WIG_STATUSES
 
 # Try to import SQLCipher; fall back to plain sqlite3
@@ -60,6 +60,11 @@ def migrate_schema(conn):
         conn.execute("ALTER TABLE wigs ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))")
     except (_plain_sqlite3.OperationalError, Exception):
         pass # Column might already exist, or another error
+
+    try:
+        conn.execute("ALTER TABLE wigs ADD COLUMN current_metric TEXT")
+    except (_plain_sqlite3.OperationalError, Exception):
+        pass
         
     try:
         conn.execute("ALTER TABLE lead_measures ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))")
@@ -116,6 +121,7 @@ def init_db():
                 title TEXT NOT NULL,
                 baseline_metric TEXT NOT NULL,
                 target_metric TEXT NOT NULL,
+                current_metric TEXT,
                 deadline TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('active', 'completed', 'dropped', 'archived')),
                 created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
@@ -660,4 +666,74 @@ def delete_commitment(commitment_id):
             raise ValueError(f"Commitment ID {commitment_id} does not exist.")
         conn.commit()
         return True
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Lag Progress & Streaks (Discipline 1 & 3: Scoreboard & Focus)
+# ──────────────────────────────────────────────────────────────────────
+
+def update_wig_progress(wig_id, current_metric):
+    """Update a WIG's current lag progress metric."""
+    if not current_metric or not current_metric.strip():
+        raise ValueError("Current metric cannot be empty.")
+
+    with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.cursor()
+        cursor.execute("UPDATE wigs SET current_metric = ? WHERE id = ?", (current_metric.strip(), wig_id))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise ValueError(f"WIG ID {wig_id} does not exist.")
+        conn.commit()
+        return True
+
+
+def calculate_streak(today_date_str):
+    """Calculate current consecutive execution streak (in days)."""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Get active lead measure IDs
+        cursor.execute("""
+            SELECT lm.id FROM lead_measures lm
+            JOIN wigs w ON lm.wig_id = w.id
+            WHERE w.status = 'active'
+        """)
+        active_ids = [row[0] for row in cursor.fetchall()]
+        if not active_ids:
+            return 0
+
+        placeholders = ",".join("?" for _ in active_ids)
+        today = datetime.strptime(today_date_str, "%Y-%m-%d").date()
+        
+        # Check today's success
+        cursor.execute(f"""
+            SELECT COUNT(*) FROM logs 
+            WHERE date = ? AND lead_measure_id IN ({placeholders}) AND binary_success = 1
+        """, (today_date_str, *active_ids))
+        today_success = cursor.fetchone()[0] > 0
+
+        streak = 0
+        if today_success:
+            streak += 1
+            current_check_date = today - timedelta(days=1)
+        else:
+            current_check_date = today - timedelta(days=1)
+
+        # Loop backwards
+        for _ in range(365):
+            d_str = current_check_date.strftime("%Y-%m-%d")
+            cursor.execute(f"""
+                SELECT COUNT(*) FROM logs 
+                WHERE date = ? AND lead_measure_id IN ({placeholders}) AND binary_success = 1
+            """, (d_str, *active_ids))
+            day_success = cursor.fetchone()[0] > 0
+            if day_success:
+                streak += 1
+                current_check_date -= timedelta(days=1)
+            else:
+                break
+
+        return streak
+
 

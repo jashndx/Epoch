@@ -8,6 +8,7 @@ designed to eliminate decision fatigue and force measurable progress.
 
 import argparse
 import sys
+import re
 from datetime import datetime, timedelta
 import os
 import json
@@ -42,6 +43,78 @@ def _line(char="="):
 
 def _center(text, char=" "):
     return text.center(HEADER_WIDTH, char)
+
+
+def _extract_numeric(val_str):
+    """Extract first numeric value from a string (e.g. '21%', '100', '3.5 GPA')."""
+    if not val_str:
+        return None
+    match = re.search(r"[-+]?\d*\.?\d+", str(val_str))
+    return float(match.group(0)) if match else None
+
+
+def _calculate_wig_pace(w, today):
+    """Calculate progress percentage and pace trajectory against deadline."""
+    try:
+        deadline_dt = datetime.strptime(w['deadline'], "%d-%m-%Y").date()
+    except Exception:
+        return {'days_left': 0, 'timeline_pct': 0.0, 'progress_pct': None, 'pace_tag': 'IN PROGRESS', 'current_metric': w.get('current_metric')}
+
+    today_date = today.date()
+    days_left = (deadline_dt - today_date).days
+
+    # Calculate timeline elapsed %
+    created_date = today_date - timedelta(days=7)
+    if 'created_at' in w and w['created_at']:
+        try:
+            created_date = datetime.strptime(w['created_at'][:10], "%Y-%m-%d").date()
+        except Exception:
+            pass
+
+    total_span = (deadline_dt - created_date).days
+    elapsed_span = (today_date - created_date).days
+
+    if total_span <= 0:
+        timeline_pct = 100.0
+    else:
+        timeline_pct = min(100.0, max(0.0, (elapsed_span / total_span) * 100.0))
+
+    # Check numeric baseline, target, and current
+    b_num = _extract_numeric(w.get('baseline_metric'))
+    t_num = _extract_numeric(w.get('target_metric'))
+    c_num = _extract_numeric(w.get('current_metric')) if w.get('current_metric') else b_num
+
+    progress_pct = None
+    if b_num is not None and t_num is not None and c_num is not None and t_num != b_num:
+        progress_pct = max(0.0, min(100.0, ((c_num - b_num) / (t_num - b_num)) * 100.0))
+
+    # Determine pace tag
+    if progress_pct is not None:
+        if progress_pct >= 100.0:
+            pace_tag = "GOAL ACHIEVED"
+        elif timeline_pct >= 80.0 and progress_pct < 50.0:
+            pace_tag = "CRITICAL"
+        elif progress_pct >= timeline_pct + 5.0:
+            pace_tag = "AHEAD OF PACE"
+        elif progress_pct >= timeline_pct - 15.0:
+            pace_tag = "ON TRACK"
+        else:
+            pace_tag = "BEHIND PACE"
+    else:
+        if days_left < 0:
+            pace_tag = "PAST DEADLINE"
+        elif days_left <= 7:
+            pace_tag = "DEADLINE APPROACHING"
+        else:
+            pace_tag = "IN PROGRESS"
+
+    return {
+        'days_left': days_left,
+        'timeline_pct': timeline_pct,
+        'progress_pct': progress_pct,
+        'pace_tag': pace_tag,
+        'current_metric': w.get('current_metric')
+    }
 
 
 def _now():
@@ -407,12 +480,15 @@ def cmd_board(args):
     else:
         status = "WINNING"
 
+    streak = database.calculate_streak(today_str)
+    streak_tag = f"  |  STREAK: {streak} DAY{'S' if streak != 1 else ''}" if streak > 0 else ""
+
     # ── Render ────────────────────────────────────────────────────────
     print()
     print(_line())
     print(f"  E P O C H{(_today_display() + '  ' + _day_label()).rjust(HEADER_WIDTH - 13)}")
     print(_line())
-    print(f"  STATUS: {status}")
+    print(f"  STATUS: {status}{streak_tag}")
     print(_line("-"))
 
     # Overall weekly rates
@@ -422,7 +498,17 @@ def cmd_board(args):
         print(f"\n  {w['title']}")
 
         if not shield_active:
-            print(f"  {w['baseline_metric']}  -->  {w['target_metric']}  |  {w['deadline']}")
+            pace_info = _calculate_wig_pace(w, today)
+            curr_val = w.get('current_metric')
+            if curr_val and curr_val != w['baseline_metric']:
+                print(f"  {w['baseline_metric']}  -->  [current: {curr_val}]  -->  {w['target_metric']}  |  {w['deadline']} ({pace_info['days_left']}d left)")
+            else:
+                print(f"  {w['baseline_metric']}  -->  {w['target_metric']}  |  {w['deadline']} ({pace_info['days_left']}d left)")
+
+            if pace_info['progress_pct'] is not None:
+                print(f"  PACE: {pace_info['pace_tag']} ({pace_info['progress_pct']:.1f}% progress vs {pace_info['timeline_pct']:.1f}% time elapsed)")
+            else:
+                print(f"  PACE: {pace_info['pace_tag']}")
         else:
             print(f"  [lagging metrics shielded]")
 
@@ -668,6 +754,57 @@ def cmd_wig_status(args):
         print(_err(f"  [!!] {e}"))
 
 
+def cmd_wig_progress(args):
+    try:
+        database.update_wig_progress(args.id, args.value)
+        print(_ok(f"  [OK] WIG {args.id} progress updated: {args.value}"))
+    except ValueError as e:
+        print(_err(f"  [!!] {e}"))
+
+
+def cmd_share(args):
+    """Generate a minimalist, copy-pasteable execution report card."""
+    today = _now()
+    today_str = _today_str()
+    dates_list = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+
+    wigs = database.get_active_wigs_with_measures()
+    streak = database.calculate_streak(today_str)
+
+    all_lead_rates = []
+    for w in wigs:
+        for lm in w['lead_measures']:
+            history = database.get_lead_measure_history(lm['id'], dates_list)
+            prog = _calculate_lead_progress(lm, history, today_str)
+            all_lead_rates.append(prog['rate'])
+
+    overall_rate = (sum(all_lead_rates) / len(all_lead_rates)) if all_lead_rates else 0.0
+    active_commits = database.get_commitments_by_status('pending')
+
+    print()
+    print(_line())
+    print(_center(" EPOCH EXECUTION REPORT "))
+    print(_line())
+    print(f"  Date: {_today_display()} ({_day_label()})")
+    print(f"  Weekly Win-Rate: {overall_rate:.1f}%  |  Streak: {streak} Day{'s' if streak != 1 else ''}")
+    print()
+    print("  Active Goals:")
+    if not wigs:
+        print("    (none)")
+    for w in wigs:
+        pace_info = _calculate_wig_pace(w, today)
+        curr_str = f" [{w.get('current_metric')}]" if w.get('current_metric') else ""
+        print(f"    - {w['title']}{curr_str} (Pace: {pace_info['pace_tag']})")
+
+    if active_commits:
+        print("\n  Weekly Commitments:")
+        for c in active_commits:
+            wig_tag = f" [{c['wig_title']}]" if c.get('wig_title') else ""
+            print(f"    - [ ] {c['title']}{wig_tag}")
+    print(_line())
+    print()
+
+
 def cmd_lead_add(args):
     desc = args.desc.strip() if args.desc else ""
     trigger = args.trigger.strip() if args.trigger else ""
@@ -863,6 +1000,7 @@ def main():
         p_board.add_argument("-l", "--show-lagging", action="store_true", help="Override Goal Shielding")
 
         sub.add_parser("review", help="Weekly cadence of accountability (4DX WIG Session)")
+        sub.add_parser("share", help="Generate a shareable execution report card")
 
         # WIG management
         p_wig = sub.add_parser("wig", help="Manage Wildly Important Goals")
@@ -881,6 +1019,10 @@ def main():
         we.add_argument("--baseline")
         we.add_argument("--target")
         we.add_argument("--deadline")
+
+        wp = ws.add_parser("progress", help="Update current progress on a WIG")
+        wp.add_argument("id", type=int)
+        wp.add_argument("value", help="Current metric value (e.g. '45%', '12', '750')")
         
         wd = ws.add_parser("delete", help="Delete a WIG")
         wd.add_argument("id", type=int)
@@ -968,13 +1110,14 @@ def main():
             "log-delete": cmd_log_delete,
             "board": cmd_board,
             "review": cmd_review,
+            "share": cmd_share,
         }
 
         if args.command in dispatch:
             dispatch[args.command](args)
         elif args.command == "wig":
             {"add": cmd_wig_add, "edit": cmd_wig_edit, "delete": cmd_wig_delete, 
-             "list": cmd_wig_list, "status": cmd_wig_status}[args.subcommand](args)
+             "list": cmd_wig_list, "status": cmd_wig_status, "progress": cmd_wig_progress}[args.subcommand](args)
         elif args.command == "lead":
             {"add": cmd_lead_add, "edit": cmd_lead_edit, "delete": cmd_lead_delete, 
              "list": cmd_lead_list}[args.subcommand](args)

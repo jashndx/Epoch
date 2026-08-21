@@ -93,6 +93,23 @@ epoch wig edit 1 --deadline "01-10-2026" --target "Sub-5ms response"
 
 ---
 
+### `epoch wig progress`
+
+Update your current standing/metric between your baseline and target (e.g. from 21% to 45%). Used by the Velocity & Pace Engine to compute real-time progress vs timeline trajectory.
+
+**Arguments:**
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `<id>` | Yes | WIG ID |
+| `<value>` | Yes | Current value (e.g. `45%`, `12 problems`, `750 users`) |
+
+**Example:**
+```bash
+epoch wig progress 2 "45%"
+```
+
+---
+
 ### `epoch wig status`
 
 Change the lifecycle status of a goal. Completing or dropping a goal frees up an active slot for a new one.
@@ -280,18 +297,29 @@ epoch log-delete --date 14-08-2026 --lead-id 2
 
 ### `epoch board`
 
-Renders your monochromatic weekly scoreboard with ASCII progress bars.
+Renders your monochromatic scoreboard with consecutive execution streaks, rolling 7-day ASCII progress bars, and active weekly commitments.
 
 ```
-  [██████░]   85.7%  (6/7)  today: DONE
+==============================================================
+  E P O C H                                  21-08-2026  FRI
+==============================================================
+  STATUS: WINNING  |  STREAK: 5 DAYS
+--------------------------------------------------------------
+
+  Complete striver sheet
+  21%  -->  [current: 45%]  -->  100%  |  31-12-2026 (132d left)
+  PACE: AHEAD OF PACE (30.4% progress vs 5.0% time elapsed)
+
+  TRIGGER: If free time solve 2 DSA problems
+  [..░█░░█]   28.6%  (2/7 days)  today: DONE
 ```
 
-**Goal Shielding:** Mon–Sat, the board hides your long-term target metrics so you stay focused on daily inputs. Use `-l` to override.
+**Goal Shielding:** Mon–Sat, the board hides your long-term target metrics so you stay focused on daily inputs. Use `-l` to override and reveal current standing, days remaining, and real-time pace.
 
 **Options:**
 | Flag | Description |
 |------|-------------|
-| `-l` / `--show-lagging` | Show lagging metrics even on weekdays |
+| `-l` / `--show-lagging` | Show lagging metrics & Pace Engine even on weekdays |
 
 ---
 
@@ -311,7 +339,7 @@ Creates a new weekly commitment.
 
 **Example:**
 ```bash
-epoch commit add "Deploy staging Docker container" --wig-id 1
+epoch commit add "Draft architecture RFC" --wig-id 1
 ```
 
 ---
@@ -368,7 +396,7 @@ epoch commit delete 2
 
 ---
 
-## 5. Weekly Calibration (The 4DX WIG Session)
+## 5. Weekly Calibration (The 4DX WIG Session) & Peer Sharing
 
 ### `epoch review`
 
@@ -381,6 +409,32 @@ Runs your full 3-step 4DX Weekly WIG Session:
 3. **Step 3 (Next Week's Commitments)**: Prompts you to set 1–3 high-impact commitments for the upcoming week and automatically saves them.
 
 Your retrospective answers, win-rate, and new commitments are permanently appended to `~/.epoch/accountability_ledger.md`.
+
+---
+
+### `epoch share`
+
+Generates a clean, copy-pasteable execution report card ready to share with peers, study partners, or your team:
+
+```bash
+epoch share
+```
+
+**Output:**
+```
+==============================================================
+                    EPOCH EXECUTION REPORT                    
+==============================================================
+  Date: 21-08-2026 (FRI)
+  Weekly Win-Rate: 85.7%  |  Streak: 5 Days
+
+  Active Goals:
+    - Complete striver sheet [45%] (Pace: AHEAD OF PACE)
+
+  Weekly Commitments:
+    - [ ] Draft architecture RFC [WIG 1]
+==============================================================
+```
 
 ---
 
@@ -430,5 +484,5 @@ Displays the current version of Epoch.
 
 ```bash
 epoch --version
-# epoch 0.3.0
+# epoch 0.4.0
 ```
