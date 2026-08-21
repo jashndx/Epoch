@@ -11,7 +11,6 @@ import sys
 import re
 from datetime import datetime, timedelta
 import os
-import json
 
 # Reconfigure stdout/stderr to UTF-8 to handle block characters on Windows
 try:
@@ -25,7 +24,7 @@ except Exception:
 from config import (
     VERSION, DB_PATH, LEDGER_PATH,
     ASCII_BLOCK_SUCCESS, ASCII_BLOCK_FAILURE, ASCII_BLOCK_EMPTY,
-    SHIELDED_WEEKDAYS, VALID_WIG_STATUSES, MAX_ACTIVE_WIGS, MAX_LEADS_PER_WIG
+    SHIELDED_WEEKDAYS
 )
 import database
 import security
@@ -92,6 +91,8 @@ def _calculate_wig_pace(w, today):
     if progress_pct is not None:
         if progress_pct >= 100.0:
             pace_tag = "GOAL ACHIEVED"
+        elif days_left < 0:
+            pace_tag = "PAST DEADLINE"
         elif timeline_pct >= 80.0 and progress_pct < 50.0:
             pace_tag = "CRITICAL"
         elif progress_pct >= timeline_pct + 5.0:
@@ -363,6 +364,7 @@ def cmd_log(args):
         return
 
     total = len(active_measures)
+    logged_count = 0
 
     print(_line())
     print(f"  EPOCH LOG{display_date.rjust(HEADER_WIDTH - 13)}")
@@ -410,7 +412,6 @@ def cmd_log(args):
                     print(_err("  [!!] Please enter a valid number."))
             database.log_lead_measure(log_date, lm['id'], binary_success=1 if logged_val > 0 else 0, value=logged_val)
         else:
-            invalid_attempts = 0
             while True:
                 choice = _safe_input(f"  Completed? [Y/n]: ").strip().lower()
                 if choice in ('', 'y', 'yes'):
@@ -420,13 +421,13 @@ def cmd_log(args):
                     success = 0
                     break
                 else:
-                    invalid_attempts += 1
-                    if invalid_attempts >= 3:
-                        print(_dim("  Hint: Use 'y' for yes, 'n' for no, or press Enter for yes."))
+                    print(_dim("  Hint: Use 'y' for yes, 'n' for no, or press Enter for yes."))
             database.log_lead_measure(log_date, lm['id'], success, value=float(success))
 
+        logged_count += 1
+
     print(_line("-"))
-    print(_ok(f"  [LOGGED] {total}/{total} measures recorded."))
+    print(_ok(f"  [LOGGED] {logged_count}/{total} measures recorded."))
     print(_line())
 
 
@@ -578,6 +579,8 @@ def cmd_review(args):
                     database.update_commitment_status(c['id'], 'dropped')
                     print(_warn("    [DROPPED]"))
                     break
+                else:
+                    print(_dim("    Hint: y = completed, n/keep = keep pending, drop = drop it."))
 
     # ── STEP 2: Scoreboard & Retrospective ───────────────────────────
     print()
@@ -633,6 +636,8 @@ def cmd_review(args):
             w_choice = _safe_input("    WIG ID: ").strip()
             if w_choice.isdigit() and int(w_choice) in [w['id'] for w in wigs]:
                 wid = int(w_choice)
+            elif w_choice and w_choice != '0':
+                print(_warn(f"    [--] WIG ID '{w_choice}' not found. Saving as General."))
 
         cid = database.add_commitment(new_c, wid)
         new_commitments.append(new_c)
@@ -655,7 +660,8 @@ def cmd_review(args):
         f.write("\n---\n\n")
 
     print()
-    print(_ok(f"  [LOGGED] WIG Session completed and saved to accountability_ledger.md"))
+    print(_ok(f"  [LOGGED] WIG Session completed and saved."))
+    print(_dim(f"  Ledger: {LEDGER_PATH}"))
     print(_line())
     print()
 
@@ -850,9 +856,10 @@ def cmd_lead_edit(args):
     if args.frequency is not None: kwargs['target_frequency'] = args.frequency
     if args.target_val is not None: kwargs['target_value'] = args.target_val
     if args.target is not None:
-        kwargs['target_value'] = float(args.target)
-        if args.type == 'frequency' or (args.target <= 7 and args.target.is_integer()):
+        if args.type == 'frequency':
             kwargs['target_frequency'] = int(args.target)
+        else:
+            kwargs['target_value'] = float(args.target)
     if args.unit is not None: kwargs['unit'] = args.unit.strip()
     
     if not kwargs:

@@ -225,6 +225,7 @@ Update a lead measure's description, trigger, type, frequency, target value, or 
 | `--desc` | No | New description |
 | `--trigger` | No | New If/Then trigger |
 | `--type` | No | New measure type (`binary`, `frequency`, `numeric`) |
+| `--target` | No | Weekly target shortcut (routes to frequency for `--type frequency`, otherwise to target value) |
 | `--frequency` | No | New target days/week |
 | `--target-val` | No | New weekly target amount |
 | `--unit` | No | New measurement unit |
@@ -432,7 +433,7 @@ epoch share
     - Complete striver sheet [45%] (Pace: AHEAD OF PACE)
 
   Weekly Commitments:
-    - [ ] Draft architecture RFC [WIG 1]
+    - [ ] Draft architecture RFC [Ship analytics engine]
 ==============================================================
 ```
 

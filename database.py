@@ -6,7 +6,7 @@ Falls back to plain sqlite3 when security is not initialized.
 
 import sqlite3 as _plain_sqlite3
 from datetime import datetime, timedelta
-from config import DB_PATH, DB_BACKUP_PATH, MAX_ACTIVE_WIGS, MAX_LEADS_PER_WIG, VALID_WIG_STATUSES
+from config import DB_PATH, DB_BACKUP_PATH, MAX_ACTIVE_WIGS, MAX_LEADS_PER_WIG
 
 # Try to import SQLCipher; fall back to plain sqlite3
 try:
@@ -254,6 +254,10 @@ def add_wig(title, baseline_metric, target_metric, deadline, status='active'):
 
 def update_wig_status(wig_id, status):
     """Update a WIG status, enforcing the active WIG limit."""
+    valid_statuses = {'active', 'completed', 'dropped', 'archived'}
+    if status not in valid_statuses:
+        raise ValueError(f"Invalid status '{status}'. Must be one of: {', '.join(sorted(valid_statuses))}")
+
     with get_db_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
         
@@ -494,16 +498,6 @@ def get_wigs_by_status(status_filter=None):
         return wigs
 
 
-def get_leads_for_active_wigs():
-    """Returns leads only for WIGs with status='active'."""
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT lm.* FROM lead_measures lm
-            JOIN wigs w ON lm.wig_id = w.id
-            WHERE w.status = 'active'
-        """)
-        return [dict(row) for row in cursor.fetchall()]
 
 
 def get_active_wigs_with_measures():
@@ -525,6 +519,7 @@ def log_lead_measure(date_str, lead_measure_id, binary_success, value=None):
         binary_success = 1 if value > 0 else 0
 
     with get_db_connection() as conn:
+        conn.execute('BEGIN IMMEDIATE')
         # Verify lead measure exists and is active
         cursor = conn.cursor()
         cursor.execute("""
@@ -625,10 +620,6 @@ def get_commitments_by_status(status_filter='pending', wig_id=None):
         return [dict(row) for row in cursor.fetchall()]
 
 
-def get_all_commitments():
-    """Retrieve all commitments."""
-    return get_commitments_by_status('all')
-
 
 def update_commitment_status(commitment_id, status):
     """Update a commitment's status (pending, completed, dropped)."""
@@ -716,9 +707,8 @@ def calculate_streak(today_date_str):
         streak = 0
         if today_success:
             streak += 1
-            current_check_date = today - timedelta(days=1)
-        else:
-            current_check_date = today - timedelta(days=1)
+
+        current_check_date = today - timedelta(days=1)
 
         # Loop backwards
         for _ in range(365):

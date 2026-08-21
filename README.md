@@ -75,7 +75,7 @@ epoch board
 ==============================================================
   E P O C H                              16-08-2026  SAT
 ==============================================================
-  STATUS: WINNING
+  STATUS: WINNING  |  STREAK: 5 DAYS
 --------------------------------------------------------------
 
   Ship analytics engine
@@ -83,7 +83,7 @@ epoch board
 
   TRIGGER: If I finish my morning standup, then I will immediately
            write optimization code for 45 minutes.
-  [██████░]   85.7%  (6/7)  today: DONE
+  [██████░]   85.7%  (6/7 days)  today: DONE
 
 --------------------------------------------------------------
   WEEKLY WIN-RATE: 85.7%
@@ -125,9 +125,9 @@ epoch review
 
 | Command | Description |
 |---------|-------------|
-| `epoch lead add --wig-id <id> --desc "X" --trigger "If..then.." [--type binary\|frequency\|numeric] [--frequency <1-7>] [--target-val <val>] [--unit <unit>]` | Add a trigger (daily, frequency-based, or numeric) |
+| `epoch lead add --wig-id <id> --desc "X" --trigger "If..then.." [--type binary\|frequency\|numeric] [--target <val>] [--frequency <1-7>] [--target-val <val>] [--unit <unit>]` | Add a trigger (daily, frequency-based, or numeric) |
 | `epoch lead list [-a]` | List triggers with types and targets (default: active goals only) |
-| `epoch lead edit <id> [--desc] [--trigger] [--type] [--frequency] [--target-val] [--unit]` | Edit a trigger |
+| `epoch lead edit <id> [--desc] [--trigger] [--type] [--target] [--frequency] [--target-val] [--unit]` | Edit a trigger |
 | `epoch lead delete <id>` | Delete a trigger (with confirmation) |
 
 ### Weekly Commitments (Discipline 4: WIG Session)
@@ -201,6 +201,7 @@ CREATE TABLE wigs (
     title           TEXT NOT NULL,
     baseline_metric TEXT NOT NULL,
     target_metric   TEXT NOT NULL,
+    current_metric  TEXT,
     deadline        TEXT NOT NULL,
     status          TEXT NOT NULL CHECK(status IN ('active','completed','dropped','archived')),
     created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
@@ -212,6 +213,10 @@ CREATE TABLE lead_measures (
     description         TEXT NOT NULL,
     if_then_trigger     TEXT NOT NULL,
     daily_binary_target INTEGER DEFAULT 1,
+    lead_type           TEXT NOT NULL DEFAULT 'binary' CHECK(lead_type IN ('binary','frequency','numeric')),
+    target_frequency    INTEGER DEFAULT 7,
+    target_value        REAL DEFAULT 1.0,
+    unit                TEXT,
     created_at          TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     FOREIGN KEY(wig_id) REFERENCES wigs(id) ON DELETE CASCADE
 );
@@ -220,8 +225,19 @@ CREATE TABLE logs (
     date            TEXT NOT NULL,
     lead_measure_id INTEGER NOT NULL,
     binary_success  INTEGER NOT NULL CHECK(binary_success IN (0, 1)),
+    value           REAL DEFAULT 1.0,
     PRIMARY KEY (date, lead_measure_id),
     FOREIGN KEY(lead_measure_id) REFERENCES lead_measures(id) ON DELETE CASCADE
+);
+
+CREATE TABLE commitments (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    wig_id       INTEGER,
+    title        TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK(status IN ('pending','completed','dropped')),
+    created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    completed_at TEXT,
+    FOREIGN KEY(wig_id) REFERENCES wigs(id) ON DELETE SET NULL
 );
 ```
 
