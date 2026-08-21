@@ -15,7 +15,7 @@ Built on the **4 Disciplines of Execution (4DX)** and behavioral psychology — 
 | Problem | Epoch's Fix |
 |---------|-------------|
 | Too many goals, nothing ships | **Goal Shielding** — max 2 active goals enforced at database level |
-| Vague intentions like "work on my project" | **Implementation Intentions** — forced `If/Then` conditional triggers |
+| Vague intentions like "work on my project" | **Implementation Intentions** — forced `If/Then` conditional lead measures |
 | Dopamine-chasing dashboards | **Monochromatic Scoreboard** — zero visual noise, pure signal |
 | Forgetting what went wrong | **Accountability Cadence** — mandatory weekly retrospective, permanently logged |
 | Data on someone else's server | **Aegis Protocol** — AES-256 encrypted, stored locally, zero cloud |
@@ -53,12 +53,12 @@ epoch wig add \
   --deadline "30-09-2026"
 ```
 
-### 2. Create a Daily Trigger (Lead Measure)
+### 2. Create a Lead Measure
 ```bash
 epoch lead add \
   --wig-id 1 \
   --desc "Algorithm Optimization" \
-  --trigger "If I finish my morning standup, then I will immediately write optimization code for 45 minutes."
+  --lead "If I finish my morning standup, then I will immediately write optimization code for 45 minutes."
 ```
 
 ### 3. Log Daily (< 5 seconds)
@@ -81,8 +81,8 @@ epoch board
   Ship analytics engine
   [lagging metrics shielded]
 
-  TRIGGER: If I finish my morning standup, then I will immediately
-           write optimization code for 45 minutes.
+  LEAD: If I finish my morning standup, then I will immediately
+        write optimization code for 45 minutes.
   [██████░]   85.7%  (6/7 days)  today: DONE
 
 --------------------------------------------------------------
@@ -121,14 +121,14 @@ epoch review
 | `epoch wig status <id> <active\|completed\|dropped\|archived>` | Update goal status |
 | `epoch wig delete <id>` | Delete a goal (with confirmation) |
 
-### Lead Measures (Daily, Frequency & Numeric Triggers)
+### Lead Measures (Daily, Frequency & Numeric Habits)
 
 | Command | Description |
 |---------|-------------|
-| `epoch lead add --wig-id <id> --desc "X" --trigger "If..then.." [--type binary\|frequency\|numeric] [--target <val>] [--frequency <1-7>] [--target-val <val>] [--unit <unit>]` | Add a trigger (daily, frequency-based, or numeric) |
-| `epoch lead list [-a]` | List triggers with types and targets (default: active goals only) |
-| `epoch lead edit <id> [--desc] [--trigger] [--type] [--target] [--frequency] [--target-val] [--unit]` | Edit a trigger |
-| `epoch lead delete <id>` | Delete a trigger (with confirmation) |
+| `epoch lead add --wig-id <id> --desc "X" --lead "If..then.." [--type binary\|frequency\|numeric] [--target <val>] [--frequency <1-7>] [--target-val <val>] [--unit <unit>]` | Add a lead measure (daily, frequency-based, or numeric) |
+| `epoch lead list [-a]` | List lead measures with types and targets (default: active goals only) |
+| `epoch lead edit <id> [--desc] [--lead] [--type] [--target] [--frequency] [--target-val] [--unit]` | Edit a lead measure |
+| `epoch lead delete <id>` | Delete a lead measure (with confirmation) |
 
 ### Weekly Commitments (Discipline 4: WIG Session)
 
@@ -167,7 +167,7 @@ You are restricted to **2 active goals**. Attempting a 3rd is blocked at the dat
 ### 2. Implementation Intentions
 > *Behavioral psychology*: Conditional `If/Then` planning doubles follow-through rates vs. vague intentions.
 
-Every lead measure must be an explicit trigger: *"If X happens, then I immediately do Y."*
+Every lead measure must be an explicit actionable behavior: *"If X happens, then I immediately do Y."*
 
 ### 3. Monochromatic Scoreboard
 The board is deliberately stripped of color and visual noise. On weekdays (Mon–Sat), lagging outcome metrics are **hidden** so you stay focused on daily inputs, not obsessing over outcomes.

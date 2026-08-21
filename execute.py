@@ -422,7 +422,7 @@ def cmd_log(args):
             type_desc = f"NUMERIC ({tval:.1f} {unit}/wk)"
 
         print(f"\n  [{idx}/{total}] {w['title']}  [{type_desc}]")
-        print(f"  TRIGGER: {lm['if_then_trigger']}")
+        print(f"  LEAD: {lm['if_then_trigger']}")
 
         existing = database.get_log_for_date(log_date, lm['id'])
         hint = ""
@@ -553,7 +553,7 @@ def cmd_board(args):
             print(f"  [lagging metrics shielded]")
 
         for lm in w['lead_measures']:
-            print(f"\n  TRIGGER: {lm['if_then_trigger']}")
+            print(f"\n  LEAD: {lm['if_then_trigger']}")
 
             history = database.get_lead_measure_history(lm['id'], dates_list)
             prog = _calculate_lead_progress(lm, history, today_str)
@@ -953,7 +953,7 @@ def cmd_lead_add(args):
     desc = args.desc.strip() if args.desc else ""
     trigger = args.trigger.strip() if args.trigger else ""
     if not desc or not trigger:
-        print(_err("  [!!] Description and trigger cannot be empty."))
+        print(_err("  [!!] Description and lead action cannot be empty."))
         return
 
     target_frequency = args.frequency if args.frequency is not None else 7
@@ -1048,7 +1048,7 @@ def cmd_lead_list(args):
                 type_str += f" ({t_val:.1f} {u_str}/wk)"
 
             print(f"    ID:{lm['id']} [{type_str}] {lm['description']}")
-            print(f"    TRIGGER: {lm['if_then_trigger']}")
+            print(f"    LEAD: {lm['if_then_trigger']}")
     print(_line())
 
 
@@ -1189,8 +1189,8 @@ def main():
         
         la = ls.add_parser("add", help="Add a Lead Measure")
         la.add_argument("--wig-id", type=int, required=True)
-        la.add_argument("--desc", required=True)
-        la.add_argument("--trigger", required=True, help="If/Then implementation intention")
+        la.add_argument("--desc", required=True, help="Lead measure title/description")
+        la.add_argument("--lead", "--trigger", dest="trigger", required=True, help="If/Then implementation intention (Lead Action)")
         la.add_argument("--type", choices=["binary", "frequency", "numeric"], default="binary", help="Measure type (default: binary)")
         la.add_argument("--target", type=float, help="Weekly target (e.g. 15 for numeric, 4 for frequency)")
         la.add_argument("--frequency", type=int, help="Target days/week for frequency type (1-7)")
@@ -1200,7 +1200,7 @@ def main():
         le = ls.add_parser("edit", help="Edit a Lead Measure")
         le.add_argument("id", type=int)
         le.add_argument("--desc")
-        le.add_argument("--trigger")
+        le.add_argument("--lead", "--trigger", dest="trigger", help="New If/Then implementation intention (Lead Action)")
         le.add_argument("--type", choices=["binary", "frequency", "numeric"])
         le.add_argument("--target", type=float)
         le.add_argument("--frequency", type=int)

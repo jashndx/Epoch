@@ -287,7 +287,7 @@ def add_lead_measure(wig_id, description, if_then_trigger, daily_binary_target=1
     if not description or not description.strip():
         raise ValueError("Lead measure description cannot be empty.")
     if not if_then_trigger or not if_then_trigger.strip():
-        raise ValueError("Lead measure trigger cannot be empty.")
+        raise ValueError("Lead measure action/behavior cannot be empty.")
 
     description = description.strip()
     if_then_trigger = if_then_trigger.strip()
@@ -413,7 +413,7 @@ def update_lead_measure(lead_id, **kwargs):
         params.append(kwargs['description'].strip())
     if 'if_then_trigger' in kwargs:
         if not kwargs['if_then_trigger'] or not kwargs['if_then_trigger'].strip():
-            raise ValueError("Trigger cannot be empty.")
+            raise ValueError("Lead action cannot be empty.")
         updates.append("if_then_trigger = ?")
         params.append(kwargs['if_then_trigger'].strip())
     if 'lead_type' in kwargs:
