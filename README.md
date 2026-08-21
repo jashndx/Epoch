@@ -26,7 +26,7 @@ Built on the **4 Disciplines of Execution (4DX)** and behavioral psychology — 
 
 ### Install directly from GitHub
 ```bash
-pip install git+https://github.com/JashanLabs/Epoch.git
+pip install git+https://github.com/jashndx/Epoch.git
 ```
 
 ### Initialize Database & Security
@@ -107,6 +107,7 @@ epoch review
 | `epoch init` | Initialize database |
 | `epoch log [-d DD-MM-YYYY]` | Log daily execution (optional date override) |
 | `epoch board [-l]` | Scoreboard with streaks & Goal Shielding (`-l` to show pace & lag metrics) |
+| `epoch status [--json]` | Compact snapshot: win-rate, streak, today's tally, pending commitments (`--json` for scripting/CI) |
 | `epoch review` | Weekly 3-step 4DX WIG session → appended to accountability ledger |
 | `epoch share [-m MENTOR] [--raw] [--no-retro]` | Generate a weekly summary report for mentors, professors, or peers (`--raw` for pure Markdown) |
 
@@ -268,6 +269,7 @@ epoch/
 - Python ≥ 3.10
 - `sqlcipher3-wheels` — AES-256 database encryption
 - `keyring` — OS credential vault connector
+- *(dev)* `pip install -e ".[dev]"` for the test suite (`pytest`)
 
 ---
 

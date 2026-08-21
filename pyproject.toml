@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "epoch-engine"
-version = "0.5.1"
+version = "0.6.0"
 authors = [
   { name="Jashandeep Singh" },
 ]
@@ -26,5 +26,13 @@ classifiers = [
 # This automatically creates the global 'epoch' command on the user's machine
 epoch = "execute:main"
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
 [tool.setuptools]
 py-modules = ["config", "database", "epoch", "execute", "security"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
